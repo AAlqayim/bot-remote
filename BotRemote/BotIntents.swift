@@ -29,7 +29,7 @@ struct ToggleBotIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let on = try await BotController.shared.toggle()
-        return .result(dialog: on ? "Bot on" : "Bot off")
+        return .result(dialog: IntentDialog(stringLiteral: on ? "Bot on" : "Bot off"))
     }
 }
 
