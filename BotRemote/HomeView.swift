@@ -39,6 +39,10 @@ struct HomeView: View {
         .animation(.spring(response: 0.5, dampingFraction: 0.75), value: bot.lastState)
         .onAppear {
             withAnimation(.spring(response: 0.7, dampingFraction: 0.8).delay(0.05)) { appeared = true }
+            // screenshot hook (launch argument -uiShowSettings YES)
+            if UserDefaults.standard.bool(forKey: "uiShowSettings") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { showSettings = true }
+            }
         }
         .sheet(isPresented: $showSettings) {
             SettingsView()

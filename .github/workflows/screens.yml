@@ -1,0 +1,43 @@
+name: Screenshots
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  shots:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen generate
+      - name: Build for simulator
+        run: |
+          xcodebuild -project BotRemote.xcodeproj -scheme BotRemote -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build | tail -3
+      - name: Run and capture
+        run: |
+          set -x
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone 16 Pro \(" | head -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl status_bar "$DEV" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+          APP=build/Build/Products/Debug-iphonesimulator/BotRemote.app
+          xcrun simctl install "$DEV" "$APP"
+          ID=com.aalqayim.botremote
+          mkdir shots
+          xcrun simctl launch "$DEV" $ID; sleep 6
+          xcrun simctl io "$DEV" screenshot shots/1-setup.png
+          xcrun simctl terminate "$DEV" $ID
+          xcrun simctl launch "$DEV" $ID -savedBotID 3F2A1B4C-0000-4000-8000-000000000001 -lastBotState YES -botName "Bedroom Light" -lastChanged "2026-12-13T19:30:00Z"; sleep 6
+          xcrun simctl io "$DEV" screenshot shots/2-home-on.png
+          xcrun simctl terminate "$DEV" $ID
+          xcrun simctl launch "$DEV" $ID -savedBotID 3F2A1B4C-0000-4000-8000-000000000001 -lastBotState NO -botName "Bedroom Light"; sleep 6
+          xcrun simctl io "$DEV" screenshot shots/3-home-off.png
+          xcrun simctl terminate "$DEV" $ID
+          xcrun simctl launch "$DEV" $ID -savedBotID 3F2A1B4C-0000-4000-8000-000000000001 -lastBotState YES -botName "Bedroom Light" -uiShowSettings YES; sleep 7
+          xcrun simctl io "$DEV" screenshot shots/4-settings.png
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd shots && git init -q -b shots && git add . && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm shots
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" shots
