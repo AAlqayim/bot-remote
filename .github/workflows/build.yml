@@ -1,7 +1,10 @@
 name: Build IPA
 on:
   push:
+    branches: [main]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: macos-15
@@ -23,3 +26,13 @@ jobs:
         with:
           name: BotRemote-ipa
           path: BotRemote.ipa
+      - name: Publish IPA (release + ipa branch)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest BotRemote.ipa --title "Bot Remote (latest build)" --notes "Unsigned IPA for Sideloadly. Built from ${GITHUB_SHA::7}."
+          mkdir out && cp BotRemote.ipa out/ && cd out
+          git init -q -b ipa && git add BotRemote.ipa
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "IPA ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" ipa
