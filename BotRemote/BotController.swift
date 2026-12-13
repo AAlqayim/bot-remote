@@ -44,6 +44,7 @@ final class BotController: NSObject, ObservableObject {
     @Published var scanning = false
     @Published var savedID: UUID?
     @Published var lastState: Bool = false
+    @Published var btState: CBManagerState = .unknown
 
     private var central: CBCentralManager!
     private let queue = DispatchQueue(label: "bot.ble")
@@ -166,7 +167,9 @@ final class BotController: NSObject, ObservableObject {
 
 extension BotController: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        guard central.state != .unknown && central.state != .resetting else { return }
+        let st = central.state
+        DispatchQueue.main.async { self.btState = st }
+        guard st != .unknown && st != .resetting else { return }
         let waiters = stateWaiters
         stateWaiters = []
         waiters.forEach { $0(central.state) }

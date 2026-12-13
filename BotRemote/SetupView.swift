@@ -1,11 +1,22 @@
 import SwiftUI
+import CoreBluetooth
 
 struct SetupView: View {
     @EnvironmentObject var bot: BotController
     var onDone: () -> Void = {}
     @State private var appeared = false
 
+    private var btProblem: (String, String)? {
+        switch bot.btState {
+        case .poweredOff: return ("Bluetooth is off", "Turn on Bluetooth in Control Center, then scan again.")
+        case .unauthorized: return ("Bluetooth access needed", "Allow Bluetooth for LiveContainer (or Bot Remote) in the Settings app, then scan again.")
+        case .unsupported: return ("Bluetooth unavailable", "This device can't use Bluetooth Low Energy.")
+        default: return nil
+        }
+    }
+
     private var title: String {
+        if let p = btProblem { return p.0 }
         if !bot.found.isEmpty { return "Select your Bot" }
         return bot.scanning ? "Looking for your Bot" : "No Bot found"
     }
@@ -25,7 +36,7 @@ struct SetupView: View {
                     .contentTransition(.opacity)
                     .id(title)
                     .transition(.opacity.combined(with: .offset(y: 6)))
-                Text("Hold your phone close to the Bot and make sure the SwitchBot app is closed.")
+                Text(btProblem?.1 ?? "Hold your phone close to the Bot and make sure the SwitchBot app is closed.")
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
