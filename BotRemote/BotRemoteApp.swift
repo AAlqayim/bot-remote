@@ -1,21 +1,87 @@
 import SwiftUI
+import UIKit
 
 @main
 struct BotRemoteApp: App {
     @StateObject private var bot = BotController.shared
     var body: some Scene {
-        WindowGroup { ContentView().environmentObject(bot) }
+        WindowGroup {
+            ContentView()
+                .environmentObject(bot)
+                .onOpenURL { url in LinkRunner.shared.handle(url) }
+        }
+    }
+}
+
+/// Handles botremote://on | off | toggle | press.
+/// Used when the app runs inside LiveContainer, where App Intents can't register.
+final class LinkRunner: ObservableObject {
+    static let shared = LinkRunner()
+    @Published var message: String?
+    @Published var running = false
+
+    func handle(_ url: URL) {
+        guard url.scheme == "botremote" else { return }
+        let action = (url.host ?? url.path.replacingOccurrences(of: "/", with: "")).lowercased()
+        let stay = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.contains(where: { $0.name == "stay" }) ?? false
+        DispatchQueue.main.async { self.running = true; self.message = "Sending…" }
+        Task {
+            do {
+                switch action {
+                case "on": try await BotController.shared.send(.on); await show("Bot on")
+                case "off": try await BotController.shared.send(.off); await show("Bot off")
+                case "press": try await BotController.shared.send(.press); await show("Pressed")
+                case "toggle":
+                    let on = try await BotController.shared.toggle()
+                    await show(on ? "Bot on" : "Bot off")
+                default:
+                    await show("Unknown action: \(action)"); await done(); return
+                }
+                await Self.haptic(.success)
+                if !stay {
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                    await Self.goHome()
+                }
+            } catch {
+                await show(error.localizedDescription)
+                await Self.haptic(.error)
+            }
+            await done()
+        }
+    }
+
+    @MainActor private func show(_ m: String) { message = m }
+    @MainActor private func done() { running = false }
+    @MainActor static func haptic(_ t: UINotificationFeedbackGenerator.FeedbackType) {
+        UINotificationFeedbackGenerator().notificationOccurred(t)
+    }
+
+    /// Sends the app (and LiveContainer with it) to the background, like pressing Home.
+    @MainActor static func goHome() {
+        UIControl().sendAction(NSSelectorFromString("suspend"), to: UIApplication.shared, for: nil)
     }
 }
 
 struct ContentView: View {
     @EnvironmentObject var bot: BotController
+    @ObservedObject private var links = LinkRunner.shared
     @State private var status = ""
     @State private var busy = false
+    @State private var copied: String?
 
     var body: some View {
         NavigationStack {
             List {
+                if let m = links.message {
+                    Section {
+                        HStack {
+                            if links.running { ProgressView() }
+                            Text(m).font(.headline)
+                        }
+                    }
+                }
+
                 if bot.savedID != nil {
                     Section("Control") {
                         HStack(spacing: 12) {
@@ -54,13 +120,46 @@ struct ContentView: View {
                     Text("Stand next to your Bot and close the SwitchBot app first (the Bot only accepts one connection). The strongest signal is listed first.")
                 }
 
-                Section("Add to Control Center") {
-                    Text("Swipe down Control Center → hold an empty spot → Add a Control → Shortcuts → pick “Toggle Bot”, “Bot On” or “Bot Off”. The same actions work on the Action Button, Lock Screen and with Siri.")
-                        .font(.footnote)
+                Section {
+                    linkRow("Toggle", "toggle")
+                    linkRow("On", "on")
+                    linkRow("Off", "off")
+                } header: { Text("Shortcut links (LiveContainer)") } footer: {
+                    Text("Tap a row to copy its link. In Shortcuts, make a new shortcut with LiveContainer's “Launch App” action (or “Open URLs”) and paste the link. Then add that shortcut to Control Center: Add a Control → Shortcut. Running it opens Bot Remote for a moment, switches the Bot, and goes back to the Home Screen.\n\nLiveContainer folder name detected: \(Self.lcBundleName)")
                 }
             }
             .navigationTitle("Bot Remote")
         }
+    }
+
+    /// The name LiveContainer uses for this app's folder (its "bundle-name").
+    static var lcBundleName: String { Bundle.main.bundleURL.lastPathComponent }
+
+    static func lcLink(_ action: String) -> String {
+        var safe = CharacterSet.alphanumerics
+        safe.insert(charactersIn: "-._~")
+        let inner = Data("botremote://\(action)".utf8).base64EncodedString()
+            .addingPercentEncoding(withAllowedCharacters: safe) ?? ""
+        let name = lcBundleName.addingPercentEncoding(withAllowedCharacters: safe) ?? lcBundleName
+        return "livecontainer://livecontainer-launch?bundle-name=\(name)&open-url=\(inner)"
+    }
+
+    private func linkRow(_ title: String, _ action: String) -> some View {
+        let link = Self.lcLink(action)
+        return Button {
+            UIPasteboard.general.string = link
+            copied = action
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(title)
+                    Spacer()
+                    Text(copied == action ? "Copied" : "Copy").foregroundStyle(.tint)
+                }
+                Text(link).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(2)
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     private func controlButton(_ title: String, _ icon: String, _ color: Color,
