@@ -22,7 +22,7 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSBluetoothAlwaysUsageDescription: Bot Remote uses Bluetooth to switch your SwitchBot Bot on and off.
-        UIBackgroundModes: [bluetooth-central]
+        UIBackgroundModes: [bluetooth-central, audio]
         CFBundleURLTypes:
           - CFBundleURLName: com.aalqayim.botremote
             CFBundleURLSchemes: [botremote]

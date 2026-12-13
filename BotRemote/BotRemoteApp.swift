@@ -4,11 +4,14 @@ import UIKit
 @main
 struct BotRemoteApp: App {
     @StateObject private var bot = BotController.shared
+    @Environment(\.scenePhase) private var phase
+    init() { SilentMode.apply() }
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environmentObject(bot)
                 .onOpenURL { url in LinkRunner.shared.handle(url) }
+                .onChange(of: phase) { _, p in if p != .inactive { SilentMode.apply() } }
         }
     }
 }
@@ -28,16 +31,7 @@ final class LinkRunner: ObservableObject {
         DispatchQueue.main.async { self.running = true; self.message = "Sending…" }
         Task {
             do {
-                switch action {
-                case "on": try await BotController.shared.send(.on); await show("Bot on")
-                case "off": try await BotController.shared.send(.off); await show("Bot off")
-                case "press": try await BotController.shared.send(.press); await show("Pressed")
-                case "toggle":
-                    let on = try await BotController.shared.toggle()
-                    await show(on ? "Bot on" : "Bot off")
-                default:
-                    await show("Unknown action: \(action)"); await done(); return
-                }
+                await show(try await BotActions.run(action))
                 await Self.haptic(.success)
                 if !stay {
                     try? await Task.sleep(nanoseconds: 350_000_000)
@@ -66,6 +60,9 @@ final class LinkRunner: ObservableObject {
 struct ContentView: View {
     @EnvironmentObject var bot: BotController
     @ObservedObject private var links = LinkRunner.shared
+    @ObservedObject private var keep = KeepAlive.shared
+    @ObservedObject private var server = LocalServer.shared
+    @State private var silent = SilentMode.enabled
     @State private var status = ""
     @State private var busy = false
     @State private var copied: String?
@@ -121,10 +118,25 @@ struct ContentView: View {
                 }
 
                 Section {
+                    Toggle("Silent mode", isOn: $silent)
+                        .onChange(of: silent) { _, v in SilentMode.enabled = v; SilentMode.apply() }
+                    HStack {
+                        Circle().fill(keep.running && server.listening ? .green : .orange).frame(width: 10, height: 10)
+                        Text(keep.running && server.listening ? "Ready in background" :
+                             (silent ? "Starting…" : "Off")).font(.footnote)
+                    }
+                    copyRow("Toggle", SilentMode.url("toggle"), id: "s-toggle")
+                    copyRow("On", SilentMode.url("on"), id: "s-on")
+                    copyRow("Off", SilentMode.url("off"), id: "s-off")
+                } header: { Text("Silent buttons (recommended)") } footer: {
+                    Text("While Bot Remote is alive in the background it plays silent audio (mixes with your music) and listens on this phone only. In Shortcuts: new shortcut → “Get Contents of URL” → paste a link above. Add that shortcut to Control Center. Nothing opens when you tap it.\n\nIf it says it can't connect, Bot Remote was closed (reboot, swiping it away, or opening another app in LiveContainer). Run one of the LiveContainer links below once and it's back.")
+                }
+
+                Section {
                     linkRow("Toggle", "toggle")
                     linkRow("On", "on")
                     linkRow("Off", "off")
-                } header: { Text("Shortcut links (LiveContainer)") } footer: {
+                } header: { Text("Fallback links (opens LiveContainer briefly)") } footer: {
                     Text("Tap a row to copy its link. In Shortcuts, make a new shortcut with LiveContainer's “Launch App” action (or “Open URLs”) and paste the link. Then add that shortcut to Control Center: Add a Control → Shortcut. Running it opens Bot Remote for a moment, switches the Bot, and goes back to the Home Screen.\n\nLiveContainer folder name detected: \(Self.lcBundleName)")
                 }
             }
@@ -145,16 +157,19 @@ struct ContentView: View {
     }
 
     private func linkRow(_ title: String, _ action: String) -> some View {
-        let link = Self.lcLink(action)
-        return Button {
+        copyRow(title, Self.lcLink(action), id: "lc-" + action)
+    }
+
+    private func copyRow(_ title: String, _ link: String, id: String) -> some View {
+        Button {
             UIPasteboard.general.string = link
-            copied = action
+            copied = id
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(title)
                     Spacer()
-                    Text(copied == action ? "Copied" : "Copy").foregroundStyle(.tint)
+                    Text(copied == id ? "Copied" : "Copy").foregroundStyle(.tint)
                 }
                 Text(link).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(2)
             }
