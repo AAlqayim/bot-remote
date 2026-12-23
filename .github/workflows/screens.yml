@@ -18,8 +18,12 @@ jobs:
           test -d build/Build/Products/Debug-iphonesimulator/BotRemote.app
       - name: Run and capture
         run: |
+          set +e
           DEV=$(xcrun simctl list devices available | grep -E "iPhone 16 Pro \(" | head -1 | grep -oE '[0-9A-F-]{36}')
-          xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b
+          echo "device $DEV"
+          xcrun simctl boot "$DEV"
+          for i in $(seq 1 40); do xcrun simctl list devices | grep "$DEV" | grep -q Booted && break; sleep 5; done
+          sleep 45
           xcrun simctl status_bar "$DEV" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
           xcrun simctl install "$DEV" build/Build/Products/Debug-iphonesimulator/BotRemote.app
           ID=com.aalqayim.botremote
