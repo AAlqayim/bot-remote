@@ -149,10 +149,17 @@ struct RowDivider: View {
 
 struct BatteryView: View {
     let level: Int?
+    static func symbol(_ l: Int) -> String {
+        if l > 75 { return "battery.100" }
+        if l > 50 { return "battery.75" }
+        if l > 25 { return "battery.50" }
+        if l > 10 { return "battery.25" }
+        return "battery.0"
+    }
     var body: some View {
         if let l = level {
             HStack(spacing: 4) {
-                Image(systemName: l > 75 ? "battery.100" : l > 50 ? "battery.75" : l > 25 ? "battery.50" : l > 10 ? "battery.25" : "battery.0")
+                Image(systemName: Self.symbol(l))
                 Text("\(l)%")
             }
             .foregroundStyle(l <= AppSettings.lowBattery ? Theme.danger : Theme.textSecondary)
