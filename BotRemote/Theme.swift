@@ -184,7 +184,7 @@ struct SignalBars: View {
             ForEach(0..<4, id: \.self) { i in
                 RoundedRectangle(cornerRadius: 1.2)
                     .fill(i < level ? tint : Color.white.opacity(0.14))
-                    .frame(width: 3.5, height: CGFloat(5 + i * 3.5))
+                    .frame(width: 3.5, height: 5 + CGFloat(i) * 3.5)
             }
         }
         .animation(.easeInOut(duration: 0.3), value: level)
