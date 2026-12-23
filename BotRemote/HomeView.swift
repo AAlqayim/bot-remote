@@ -87,7 +87,7 @@ struct HomeView: View {
         }
         .sheet(isPresented: $showTimer) {
             TimerSheet(device: dev)
-                .presentationDetents([.height(470)])
+                .presentationDetents([.height(600), .large])
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
         }

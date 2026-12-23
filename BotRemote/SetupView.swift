@@ -199,8 +199,8 @@ struct CandidateRow: View {
                     IconBadge(symbol: "switch.2", size: 44)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
-                            Text(device.name).font(Theme.rounded(16, .semibold)).foregroundStyle(.white)
-                            if best { Pill(text: "Closest") }
+                            Text(device.name).font(Theme.rounded(16, .semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
+                            if best { Pill(text: "Closest").fixedSize() }
                         }
                         HStack(spacing: 8) {
                             Text("ID " + String(device.id.uuidString.prefix(8)))
