@@ -11,30 +11,30 @@ jobs:
       - run: brew install xcodegen && xcodegen generate
       - name: Build for simulator
         run: |
+          set -o pipefail
           xcodebuild -project BotRemote.xcodeproj -scheme BotRemote -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO build | tail -3
+            CODE_SIGNING_ALLOWED=NO build | grep -E "error:|BUILD" || true
+          test -d build/Build/Products/Debug-iphonesimulator/BotRemote.app
       - name: Run and capture
         run: |
-          set -x
           DEV=$(xcrun simctl list devices available | grep -E "iPhone 16 Pro \(" | head -1 | grep -oE '[0-9A-F-]{36}')
           xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b
           xcrun simctl status_bar "$DEV" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
-          APP=build/Build/Products/Debug-iphonesimulator/BotRemote.app
-          xcrun simctl install "$DEV" "$APP"
+          xcrun simctl install "$DEV" build/Build/Products/Debug-iphonesimulator/BotRemote.app
           ID=com.aalqayim.botremote
-          mkdir shots
-          xcrun simctl launch "$DEV" $ID; sleep 6
-          xcrun simctl io "$DEV" screenshot shots/1-setup.png
-          xcrun simctl terminate "$DEV" $ID
-          xcrun simctl launch "$DEV" $ID -savedBotID 3F2A1B4C-0000-4000-8000-000000000001 -lastBotState YES -botName "Bedroom Light" -lastChanged "2026-12-13T19:30:00Z"; sleep 6
-          xcrun simctl io "$DEV" screenshot shots/2-home-on.png
-          xcrun simctl terminate "$DEV" $ID
-          xcrun simctl launch "$DEV" $ID -savedBotID 3F2A1B4C-0000-4000-8000-000000000001 -lastBotState NO -botName "Bedroom Light"; sleep 6
-          xcrun simctl io "$DEV" screenshot shots/3-home-off.png
-          xcrun simctl terminate "$DEV" $ID
-          xcrun simctl launch "$DEV" $ID -savedBotID 3F2A1B4C-0000-4000-8000-000000000001 -lastBotState YES -botName "Bedroom Light" -uiShowSettings YES; sleep 7
-          xcrun simctl io "$DEV" screenshot shots/4-settings.png
+          mkdir -p shots
+          shot() { name=$1; shift; xcrun simctl terminate "$DEV" $ID 2>/dev/null; xcrun simctl launch "$DEV" $ID -demo "$@" >/dev/null; sleep ${WAIT:-5}; xcrun simctl io "$DEV" screenshot "shots/$name.png" >/dev/null; }
+          shot 01-home
+          shot 02-routines -tab routines
+          shot 03-activity -tab activity
+          shot 04-settings -tab settings
+          WAIT=7 shot 05-device -sheet device
+          WAIT=7 shot 06-timer -sheet timer
+          WAIT=7 shot 07-editor -tab routines -sheet editor
+          WAIT=7 shot 08-links -tab settings -sheet links
+          shot 09-setup -empty
+          ls shots
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
