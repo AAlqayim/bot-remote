@@ -7,7 +7,7 @@ struct HomeView: View {
     @State private var showDevice = false
     @State private var showTimer = false
     @State private var showSchedules = false
-    @ObservedObject private var bridge = Bridge.shared
+    @ObservedObject private var cloud = Cloud.shared
     @State private var showAdd = false
     @State private var confirmOff: BotAction?
     @State private var appeared = false
@@ -61,7 +61,7 @@ struct HomeView: View {
                     .padding(.horizontal, 22)
                     .padding(.top, 22)
 
-                    StateSwitch(isOn: on, disabled: working, palette: pal) { v in
+                    StateSwitch(isOn: on, disabled: false, palette: pal) { v in
                         request(v ? .on : .off, dev)
                     }
                     .padding(.horizontal, 22)
@@ -71,7 +71,7 @@ struct HomeView: View {
                 }
             }
         }
-        .animation(.spring(response: 0.5, dampingFraction: 0.78), value: on)
+        .animation(.spring(response: 0.28, dampingFraction: 0.85), value: on)
         .animation(.spring(response: 0.5, dampingFraction: 0.85), value: store.selectedID)
         .onAppear {
             withAnimation(.spring(response: 0.7, dampingFraction: 0.8).delay(0.05)) { appeared = true }
@@ -261,15 +261,13 @@ extension HomeView {
                 .overlay(Capsule().stroke(Theme.stroke))
             }
             .buttonStyle(PressableStyle())
-            if bridge.isClient {
-                let reach = bridge.canReach(dev)
+            if cloud.isConnected && dev.cloudID != nil {
                 HStack(spacing: 6) {
-                    Circle().fill(bridge.remoteFresh ? Theme.accent : Theme.warning).frame(width: 6, height: 6)
-                    Image(systemName: bridge.forceRemote ? "airplane" : "house.fill")
-                    Text(reach ? (bridge.forceRemote ? "Away mode" : "Home Bridge") : "Not on bridge")
+                    Image(systemName: "globe").foregroundStyle(cloud.error == nil ? Theme.accent : Theme.warning)
+                    Text(cloud.always ? "Always via hub" : "Works away")
                 }
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(reach ? .white.opacity(0.85) : Theme.textTertiary)
+                .foregroundStyle(.white.opacity(0.85))
                 .padding(.horizontal, 12).frame(height: 30)
                 .background(Capsule().fill(Theme.surface))
                 .overlay(Capsule().stroke(Theme.stroke))
@@ -333,7 +331,7 @@ struct StatusPill: View {
 
     private var info: (String, Color) {
         switch phase {
-        case .idle: return (connected ? "Connected" : (Bridge.shared.forceRemote && Bridge.shared.isClient ? "Away · Home Bridge" : "Ready · Bluetooth"), palette.main)
+        case .idle: return (connected ? "Connected" : "Ready", palette.main)
         case .working(let a): return ("\(a.title)…", Theme.warning)
         case .success(let m): return (m, palette.main)
         case .failure(let m): return (m, Theme.danger)
@@ -415,7 +413,7 @@ struct PowerDial: View {
                 .rotationEffect(.degrees(-90))
                 .frame(width: ring, height: ring)
                 .shadow(color: palette.main.opacity(isOn ? 0.55 : 0), radius: 12)
-                .animation(.spring(response: 0.8, dampingFraction: 0.85), value: isOn)
+                .animation(.spring(response: 0.35, dampingFraction: 0.9), value: isOn)
 
             Circle()
                 .trim(from: 0, to: 0.18)
@@ -443,7 +441,6 @@ struct PowerDial: View {
                 .contentShape(Circle())
             }
             .buttonStyle(PressableStyle(scale: 0.93))
-            .disabled(working)
             .accessibilityLabel(isOn ? "Turn off" : "Turn on")
         }
         .frame(width: 300, height: 290)

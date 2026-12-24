@@ -50,10 +50,11 @@ struct SetupView: View {
         .animation(.spring(response: 0.5, dampingFraction: 0.86), value: picked)
         .onAppear {
             withAnimation(.spring(response: 0.7, dampingFraction: 0.8)) { appeared = true }
+            ble.publishNearby = true
             ble.startScan()
             colorIndex = store.devices.count % Theme.palettes.count
         }
-        .onDisappear { if !AppSettings.liveStatus { ble.stopScan() } }
+        .onDisappear { ble.publishNearby = false; if !AppSettings.liveStatus { ble.stopScan() } }
     }
 
     // MARK: Step 1 — scan

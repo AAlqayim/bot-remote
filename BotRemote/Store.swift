@@ -13,8 +13,10 @@ struct BotDevice: Codable, Identifiable, Equatable, Hashable {
     var confirmOff: Bool = false
     var holdSeconds: Int = 2
     var addedAt: Date = Date()
-    /// The matching Bot on your Home Bridge device (its own Bluetooth ID), if paired.
-    var bridgeID: String? = nil
+    /// This Bot's ID in your SwitchBot account, for control away from home.
+    var cloudID: String? = nil
+    /// True for Bots that store schedule times in UTC instead of local time.
+    var clockUTC: Bool? = nil
 
     var shortID: String { String(id.uuidString.prefix(8)).lowercased() }
 
@@ -134,7 +136,7 @@ final class Store: ObservableObject {
     @Published var assumedOn: [UUID: Bool] = [:] { didSet { save(assumedOn.mapKeys { $0.uuidString }, "assumed.v3") } }
     @Published var live: [UUID: LiveStatus] = [:]
     @Published var history: [LogEntry] = []
-    @Published var schedules: [UUID: ScheduleState] = [:] { didSet { save(schedules.mapKeys { $0.uuidString }, "schedules.v4") } }
+    @Published var schedules: [UUID: ScheduleState] = [:] { didSet { save(schedules.mapKeys { $0.uuidString }, "schedules.v5") } }
 
     private let historyURL: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -149,7 +151,7 @@ final class Store: ObservableObject {
         let a: [String: Bool] = load("assumed.v3") ?? [:]
         assumedOn = Dictionary(uniqueKeysWithValues: a.compactMap { k, v in UUID(uuidString: k).map { ($0, v) } })
         selectedID = UserDefaults.standard.string(forKey: "selected.v3").flatMap(UUID.init)
-        let sc: [String: ScheduleState] = load("schedules.v4") ?? [:]
+        let sc: [String: ScheduleState] = load("schedules.v5") ?? [:]
         schedules = Dictionary(uniqueKeysWithValues: sc.compactMap { k, v in UUID(uuidString: k).map { ($0, v) } })
         if let d = try? Data(contentsOf: historyURL),
            let h = try? JSONDecoder().decode([LogEntry].self, from: d) { history = h }
@@ -199,11 +201,24 @@ final class Store: ObservableObject {
         if selectedID == id { selectedID = devices.first?.id }
     }
 
+    /// Until this moment the last command wins over broadcasts (allows for the arm to finish moving).
+    private(set) var commandAt: [UUID: Date] = [:]
+    func expect(_ id: UUID, on: Bool, settle: TimeInterval) {
+        commandAt[id] = Date().addingTimeInterval(settle)
+        if assumedOn[id] != on { assumedOn[id] = on }
+    }
+    func undoExpect(_ id: UUID, to on: Bool) {
+        commandAt[id] = nil
+        assumedOn[id] = on
+    }
+
     /// Best-known on/off state: live advert if fresh, otherwise last commanded.
     func isOn(_ id: UUID) -> Bool {
         let inv = device(id)?.invertState ?? false
-        if let l = live[id], l.isFresh, let on = l.advert?.isOn { return inv ? !on : on }
-        if let r = Bridge.shared.remoteState(for: device(id)) { return r }
+        // The Bot goes quiet while connected, so a broadcast from before the last command is out of date.
+        let since = commandAt[id] ?? .distantPast
+        if let l = live[id], l.isFresh, let seen = l.lastSeen, seen > since, let on = l.advert?.isOn { return inv ? !on : on }
+        if let r = Cloud.shared.state(for: device(id), since: since) { return inv ? !r : r }
         let a = assumedOn[id] ?? false
         return a
     }
@@ -220,14 +235,16 @@ final class Store: ObservableObject {
 
     func isLive(_ id: UUID) -> Bool {
         guard let l = live[id] else { return false }
-        return l.isFresh && l.advert?.isOn != nil
+        return l.isFresh && l.advert?.isOn != nil && (l.lastSeen ?? .distantPast) > (commandAt[id] ?? .distantPast)
     }
 
     private func applyAdvert(_ id: UUID, _ ad: Advert, _ rssi: Int) {
         guard devices.contains(where: { $0.id == id }) else { return }
         var l = live[id] ?? LiveStatus()
+        // redraw only for something new, or every few seconds to stay fresh
+        if l.advert == ad, let seen = l.lastSeen, Date().timeIntervalSince(seen) < 4 { return }
         l.advert = ad; l.rssi = rssi; l.lastSeen = Date()
-        if live[id] != l { live[id] = l }
+        live[id] = l
     }
 
     func setInfo(_ id: UUID, _ info: BotInfo) {
@@ -285,18 +302,18 @@ final class Store: ObservableObject {
         let c = UUID(uuidString: "3F2A1B4C-0000-4000-8000-000000000003")!
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-empty") { return }
-        devices = [BotDevice(id: a, name: "Bedroom Light", symbol: "lightbulb.fill", colorIndex: 0, bridgeID: "A"),
-                   BotDevice(id: b, name: "Desk PC", symbol: "desktopcomputer", colorIndex: 1, bridgeID: "B"),
+        devices = [BotDevice(id: a, name: "Bedroom Light", symbol: "lightbulb.fill", colorIndex: 0, cloudID: "A"),
+                   BotDevice(id: b, name: "Desk PC", symbol: "desktopcomputer", colorIndex: 1, cloudID: "B"),
                    BotDevice(id: c, name: "Coffee Maker", symbol: "cup.and.saucer.fill", colorIndex: 2)]
         selectedID = a
         assumedOn = [a: true, b: false, c: false]
         schedules = [a: ScheduleState(timers: [
             BotTimer(hour: 6, minute: 45, days: 0b0011111, job: .on),
-            BotTimer(hour: 8, minute: 30, days: 0b0011111, job: .off),
+            BotTimer(enabled: false, hour: 8, minute: 30, days: 0b0011111, job: .off),
             BotTimer(hour: 18, minute: 0, days: 0b1111111, job: .on),
             BotTimer(hour: 23, minute: 15, days: 0b1111111, job: .off),
             BotTimer(hour: 13, minute: 0, days: 0b1100000, job: .press, mode: .repeatCount, count: 3, intervalSeconds: 600),
-        ], clockOffset: 0, drift: 252, readAt: Date())]
+        ], drift: 252, readAt: Date())]
         live = [a: LiveStatus(advert: Advert(switchMode: true, isOn: true, battery: 87), rssi: -58, lastSeen: Date(),
                               info: BotInfo(battery: 87, firmware: 6.6, strength: 100, timers: 0, switchMode: true, inverse: false, holdSeconds: 0), infoDate: Date()),
                 b: LiveStatus(advert: Advert(switchMode: false, isOn: nil, battery: 64), rssi: -71, lastSeen: Date()),

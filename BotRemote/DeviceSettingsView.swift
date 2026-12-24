@@ -18,7 +18,7 @@ struct DeviceSettingsView: View {
     @State private var confirmForget = false
     @State private var showSchedules = false
     @State private var previewPressed = false
-    @ObservedObject private var bridge = Bridge.shared
+    @ObservedObject private var cloud = Cloud.shared
 
     var body: some View {
         NavigationStack {
@@ -34,7 +34,7 @@ struct DeviceSettingsView: View {
                             hardware(d)
                             behaviour
                             security
-                            if bridge.isClient { bridgeLink(d) }
+                            if cloud.isConnected { cloudLink(d) }
                             links(d)
                             danger
                         }
@@ -199,25 +199,25 @@ struct DeviceSettingsView: View {
         .buttonStyle(PressableStyle(scale: 0.98))
     }
 
-    private func bridgeLink(_ d: BotDevice) -> some View {
+    private func cloudLink(_ d: BotDevice) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Home Bridge")
+            SectionHeader(title: "Away from home")
             Card(padding: 14) {
                 HStack(spacing: 12) {
-                    IconBadge(symbol: "house.fill")
+                    IconBadge(symbol: "globe")
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Same Bot on the bridge").font(.system(size: 16, weight: .medium))
+                        Text("Bot in your SwitchBot account").font(.system(size: 16, weight: .medium))
                         Text("Used when you're away from home").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
                     }
                     Spacer()
                     Menu {
-                        Button("Not linked") { dev?.bridgeID = nil; save() }
-                        ForEach(bridge.remoteDevices) { r in
-                            Button { dev?.bridgeID = r.id; save() } label: { Label(r.name, systemImage: r.symbol) }
+                        Button("Not linked") { dev?.cloudID = nil; save() }
+                        ForEach(cloud.bots) { r in
+                            Button { dev?.cloudID = r.id; save() } label: { Text(r.name) }
                         }
                     } label: {
                         HStack(spacing: 4) {
-                            Text(bridge.remoteDevices.first { $0.id == d.bridgeID }?.name ?? (d.bridgeID == nil ? "Choose" : "Linked"))
+                            Text(cloud.bots.first { $0.id == d.cloudID }?.name ?? (d.cloudID == nil ? "Choose" : "Linked"))
                                 .lineLimit(1)
                             Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .bold))
                         }

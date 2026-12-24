@@ -14,6 +14,8 @@ struct SchedulesView: View {
     @State private var message: (String, Bool)?
     @State private var editing: BotTimer?
     @State private var loaded = false
+    /// Saving replaces all 5 slots, so it needs a good read first.
+    @State private var fresh = false
 
     private var device: BotDevice? { store.device(deviceID) }
     private var state: ScheduleState? { store.schedules[deviceID] }
@@ -41,7 +43,7 @@ struct SchedulesView: View {
                             } label: {
                                 Label("Add", systemImage: "plus").font(.system(size: 14, weight: .semibold))
                             }
-                            .disabled(timers.count >= BotProtocol.maxTimers)
+                            .disabled(!fresh || timers.count >= BotProtocol.maxTimers)
                         }
 
                         if timers.isEmpty {
@@ -58,7 +60,11 @@ struct SchedulesView: View {
                         }
 
                         ForEach(timers) { t in
-                            TimerCard(timer: t, palette: Theme.palette(device?.colorIndex ?? 0)) { editing = t }
+                            TimerCard(timer: t, palette: Theme.palette(device?.colorIndex ?? 0),
+                                      enabled: Binding(get: { t.enabled }, set: { on in
+                                          guard let i = timers.firstIndex(where: { $0.id == t.id }) else { return }
+                                          timers[i].enabled = on; dirty = true; Haptic.select()
+                                      }), canEdit: fresh) { if fresh { editing = t } }
                                 .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .opacity))
                                 .contextMenu {
                                     Button { editing = t } label: { Label("Edit", systemImage: "pencil") }
@@ -84,11 +90,7 @@ struct SchedulesView: View {
                 ToolbarItem(placement: .topBarLeading) { Button("Close") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        run("Reading") {
-                            let s = try await engine.readSchedules(deviceID)
-                            timers = s.timers; dirty = false
-                            return "Loaded \(s.timers.count) schedule\(s.timers.count == 1 ? "" : "s")"
-                        }
+                        read()
                     } label: {
                         if busy == "Reading" { ProgressView() } else { Image(systemName: "arrow.down.circle") }
                     }
@@ -100,7 +102,6 @@ struct SchedulesView: View {
                 ScheduleEditor(timer: t, palette: Theme.palette(device?.colorIndex ?? 0),
                                isNew: !timers.contains { $0.id == t.id }) { saved in
                     if let i = timers.firstIndex(where: { $0.id == saved.id }) { timers[i] = saved } else { timers.append(saved) }
-                    timers.sort { $0.hour * 60 + $0.minute < $1.hour * 60 + $1.minute }
                     dirty = true
                 } onDelete: { remove(t) }
                 .presentationDragIndicator(.visible)
@@ -116,13 +117,15 @@ struct SchedulesView: View {
             if DebugArgs.value("-edit") == "1" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { editing = timers.last }
             }
-            if state == nil && !ProcessInfo.processInfo.arguments.contains("-demo") {
-                run("Reading") {
-                    let s = try await engine.readSchedules(deviceID)
-                    timers = s.timers
-                    return "Loaded \(s.timers.count) schedule\(s.timers.count == 1 ? "" : "s") from the Bot"
-                }
-            }
+            if ProcessInfo.processInfo.arguments.contains("-demo") { fresh = true } else { read() }
+        }
+    }
+
+    private func read() {
+        run("Reading") {
+            let s = try await engine.readSchedules(deviceID)
+            timers = s.timers; dirty = false; fresh = true
+            return "Up to date with the Bot"
         }
     }
 
@@ -157,9 +160,11 @@ struct SchedulesView: View {
             Spacer()
             Button {
                 run("Saving") {
-                    try await engine.writeSchedules(deviceID, timers)
+                    do { try await engine.writeSchedules(deviceID, timers) }
+                    catch { fresh = false; throw error }
+                    timers = state?.timers ?? timers
                     dirty = false
-                    return "Schedules saved to the Bot"
+                    return "Saved, and checked on the Bot"
                 }
             } label: {
                 Group {
@@ -170,7 +175,7 @@ struct SchedulesView: View {
                 .background(Capsule().fill(Theme.gradient(Theme.palette(Theme.accentIndex))))
             }
             .buttonStyle(PressableStyle())
-            .disabled(busy != nil)
+            .disabled(busy != nil || !fresh)
         }
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.accent.opacity(0.1)))
@@ -201,8 +206,19 @@ struct SchedulesView: View {
                     .background(Capsule().fill(Theme.accent.opacity(0.14)))
                 }
                 .buttonStyle(PressableStyle())
-                .disabled(busy != nil)
+                .disabled(busy != nil || !fresh)
             }
+            Toggle(isOn: Binding(get: { device?.clockUTC ?? false }, set: { v in
+                guard var d = device else { return }
+                d.clockUTC = v; store.update(d); read()
+            })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Times off by your time zone?").font(.system(size: 14, weight: .medium))
+                    Text("Turn on if every time here is wrong by the same number of hours").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                }
+            }
+            .disabled(busy != nil || dirty)
+            .padding(.top, 12)
         }
     }
 
@@ -230,6 +246,8 @@ struct SchedulesView: View {
 struct TimerCard: View {
     let timer: BotTimer
     let palette: Palette
+    @Binding var enabled: Bool
+    let canEdit: Bool
     let onTap: () -> Void
 
     private var jobColor: Color {
@@ -242,7 +260,9 @@ struct TimerCard: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(timer.timeText).font(Theme.rounded(34, .bold)).monospacedDigit().foregroundStyle(.white)
-                        if let n = timer.nextFire() {
+                        if !timer.enabled {
+                            Text("Off").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textTertiary)
+                        } else if let n = timer.nextFire() {
                             Text(n.formatted(.relative(presentation: .named)))
                                 .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textTertiary)
                         }
@@ -266,19 +286,22 @@ struct TimerCard: View {
                     }
                 }
                 Spacer()
-                VStack(spacing: 6) {
-                    Image(systemName: timer.jobAction.symbol).font(.system(size: 20, weight: .semibold))
-                    Text(timer.jobAction.short).font(.system(size: 12, weight: .bold))
+                VStack(alignment: .trailing, spacing: 10) {
+                    Toggle("", isOn: $enabled).labelsHidden().disabled(!canEdit)
+                        .accessibilityLabel("Schedule on")
+                    Label(timer.jobAction.short, systemImage: timer.jobAction.symbol)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(jobColor)
+                        .padding(.horizontal, 10).frame(height: 28)
+                        .background(Capsule().fill(jobColor.opacity(0.14)))
                 }
-                .foregroundStyle(jobColor)
-                .frame(width: 64, height: 64)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(jobColor.opacity(0.14)))
             }
             .padding(16)
             .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.surface))
             .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.stroke))
         }
         .buttonStyle(PressableStyle(scale: 0.98))
+        .opacity(timer.enabled ? 1 : 0.6)
     }
 }
 
@@ -348,13 +371,14 @@ struct ClockRing: View {
                             .shadow(color: color(t.job).opacity(0.7), radius: 8)
                         Image(systemName: t.jobAction.symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(.black.opacity(0.8))
                     }
+                    .opacity(t.enabled ? 1 : 0.35)
                     .position(p)
                     .transition(.scale.combined(with: .opacity))
                 }
 
                 // centre
                 VStack(spacing: 4) {
-                    if let nx = ScheduleState(timers: timers, clockOffset: 0, drift: 0, readAt: Date()).next(after: ctx.date) {
+                    if let nx = ScheduleState(timers: timers, drift: 0, readAt: Date()).next(after: ctx.date) {
                         let t = nx.0, d = nx.1
                         Text("NEXT").font(.system(size: 11, weight: .bold)).tracking(1.5).foregroundStyle(Theme.textTertiary)
                         Text(t.timeText).font(Theme.rounded(36, .bold)).monospacedDigit()
@@ -557,7 +581,7 @@ struct ScheduleEditor: View {
                             Text("Every").font(.system(size: 15, weight: .medium))
                             Spacer()
                             Text(Engine.fmt(Double(timer.intervalSeconds))).font(Theme.rounded(16, .bold)).monospacedDigit()
-                            Stepper("", value: $timer.intervalSeconds, in: 10...(5 * 3600), step: timer.intervalSeconds < 120 ? 10 : 60)
+                            Stepper("", value: $timer.intervalSeconds, in: 0...(5 * 3600), step: timer.intervalSeconds < 120 ? 10 : 60)
                                 .labelsHidden()
                         }
                         Text("For example, pressing a kettle every few minutes, or keeping something awake.")

@@ -14,8 +14,7 @@ struct SettingsView: View {
     @State private var showAdd = false
     @State private var showLinks = false
     @State private var showRemote = false
-    @State private var showBridgeMode = false
-    @ObservedObject private var bridge = Bridge.shared
+    @ObservedObject private var cloud = Cloud.shared
 
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.0"
@@ -58,7 +57,6 @@ struct SettingsView: View {
             switch DebugArgs.value("-sheet") {
             case "links": DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showLinks = true }
             case "remote": DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showRemote = true }
-            case "bridgemode": DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showBridgeMode = true }
             default: break
             }
         }
@@ -67,7 +65,6 @@ struct SettingsView: View {
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
         }
-        .fullScreenCover(isPresented: $showBridgeMode) { BridgeModeView() }
         .sheet(isPresented: $showLinks) {
             LinkBuilderView()
                 .presentationDragIndicator(.visible)
@@ -131,11 +128,11 @@ struct SettingsView: View {
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .fill(Theme.gradient(Theme.palette(Theme.accentIndex)))
                             .frame(width: 48, height: 48)
-                        Image(systemName: bridge.isHost ? "house.fill" : "globe")
+                        Image(systemName: "globe")
                             .font(.system(size: 22, weight: .semibold)).foregroundStyle(.black.opacity(0.8))
                     }
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(bridge.isHost ? "This device is the Home Bridge" : (bridge.isClient ? "Connected to \(bridge.remoteName ?? "Home Bridge")" : "Control from anywhere"))
+                        Text(cloud.isConnected ? "Hub control is on" : "Control from anywhere")
                             .font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
                         Text(remoteSubtitle).font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
                     }
@@ -148,17 +145,12 @@ struct SettingsView: View {
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.accent.opacity(0.25)))
             }
             .buttonStyle(PressableStyle(scale: 0.98))
-            if bridge.isHost {
-                Button { showBridgeMode = true } label: { Label("Open bridge mode", systemImage: "rectangle.inset.filled") }
-                    .buttonStyle(PrimaryButtonStyle())
-            }
         }
     }
 
     private var remoteSubtitle: String {
-        if bridge.isHost { return bridge.hostOnline ? "Online · keep Bot Remote open on this device" : "Connecting…" }
-        if bridge.isClient { return bridge.remoteFresh ? "Online · \(bridge.remoteDevices.count) Bots at home" : "Bridge not heard from recently" }
-        return "Use a spare iPhone or iPad at home as a bridge"
+        guard cloud.isConnected else { return "Through a SwitchBot hub" }
+        return cloud.error ?? "\(store.devices.filter { $0.cloudID != nil }.count) of \(store.devices.count) Bots linked"
     }
 
     private var appearance: some View {

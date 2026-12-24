@@ -18,6 +18,9 @@ final class BLEManager: NSObject, ObservableObject {
     @Published private(set) var discovered: [UUID: Discovered] = [:]
     @Published private(set) var scanning = false
     @Published private(set) var connected: Set<UUID> = []
+    /// Only the setup screen needs the list of nearby devices.
+    var publishNearby = false
+    var connectTimeout: TimeInterval = 10
     /// When the current scan began (used to guess whether a Bot is out of range).
     private(set) var scanStartedAt: Date?
 
@@ -195,7 +198,7 @@ final class BLEManager: NSObject, ObservableObject {
             self.failAll(s, BotError.notFound)
         }
         s.connectTimer = t
-        q.asyncAfter(deadline: .now() + 10, execute: t)
+        q.asyncAfter(deadline: .now() + connectTimeout, execute: t)
     }
 
     private func becameReady(_ s: Session) {
@@ -261,7 +264,7 @@ extension BLEManager: CBCentralManagerDelegate {
         lastPublish[id] = now
         let label = advert != nil ? "SwitchBot Bot" : (name ?? "SwitchBot device")
         DispatchQueue.main.async {
-            self.discovered[id] = Discovered(id: id, name: label, rssi: rssi, advert: advert, lastSeen: now)
+            if self.publishNearby { self.discovered[id] = Discovered(id: id, name: label, rssi: rssi, advert: advert, lastSeen: now) }
             if let a = advert { self.onAdvert?(id, a, rssi) }
         }
     }

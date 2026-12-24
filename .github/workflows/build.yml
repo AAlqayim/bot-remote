@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+concurrency:
+  group: build
+  cancel-in-progress: true
 permissions:
   contents: write
 jobs:
@@ -10,8 +13,13 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen
-      - run: xcodegen generate
+      - name: Test the schedule format
+        run: swiftc -o /tmp/t BotRemote/TimerCodec.swift tests/main.swift && /tmp/t
+      - name: Install XcodeGen (prebuilt)
+        run: |
+          curl -sSfL -o /tmp/xg.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q /tmp/xg.zip -d /tmp/xg
+          /tmp/xg/xcodegen/bin/xcodegen generate
       - name: Build
         run: |
           xcodebuild -project BotRemote.xcodeproj -scheme BotRemote -configuration Release \

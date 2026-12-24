@@ -41,18 +41,32 @@ final class Engine: ObservableObject {
 
     // MARK: Actions
 
+    /// On/off taps made while a command is still being sent. Only the latest one matters.
+    private var queued: [UUID: BotAction] = [:]
+
     @discardableResult
     func perform(_ action: BotAction, on id: UUID, source: LogEntry.Source = .app,
-                 hold: Int? = nil, quiet: Bool = false, allowBridge: Bool = true) async -> Bool {
+                 hold: Int? = nil, quiet: Bool = false) async -> Bool {
         guard let dev = store.device(id) else { return false }
-        if isWorking(id) { return false }
-        resetTasks[id]?.cancel()
-        if !quiet { Haptic.tap() }
-        withAnimation(.snappy(duration: 0.25)) { phase[id] = .working(action) }
-
         // resolve toggle against best-known state
         var resolved = action
         if action == .toggle { resolved = store.isOn(id) ? .off : .on }
+        let wasOn = store.isOn(id)
+        let isState = resolved == .on || resolved == .off
+
+        if isWorking(id) {
+            guard isState && source == .app else { return false }
+            queued[id] = resolved
+            store.expect(id, on: resolved == .on, settle: 20)
+            Haptic.tap()
+            return true
+        }
+        resetTasks[id]?.cancel()
+        if !quiet { Haptic.tap() }
+        phase[id] = .working(resolved)
+        // show the new state right away; it is undone if the Bot can't be reached
+        if isState { store.expect(id, on: resolved == .on, settle: 20) }
+
         // invertState flips what on/off mean for this Bot
         var wire = resolved
         if dev.invertState { if resolved == .on { wire = .off } else if resolved == .off { wire = .on } }
@@ -60,11 +74,11 @@ final class Engine: ObservableObject {
         let start = Date()
         var lastError: Error?
         var source = source
-        let bridge = Bridge.shared
-        let bridgeOK = allowBridge && bridge.canReach(dev)
-        let awayFirst = bridgeOK && (bridge.forceRemote || store.likelyAway(id))
+        let cloud = Cloud.shared
+        let cloudOK = cloud.canReach(dev, wire)
+        let awayFirst = cloudOK && (cloud.always || store.likelyAway(id))
         if !awayFirst {
-            let attempts = 1 + (bridgeOK ? 0 : max(0, AppSettings.retries))
+            let attempts = 1 + (cloudOK ? 0 : max(0, AppSettings.retries))
             for attempt in 0..<attempts {
                 do {
                     try await execute(wire, on: id, hold: hold ?? dev.holdSeconds)
@@ -74,14 +88,13 @@ final class Engine: ObservableObject {
                     lastError = e; break
                 } catch {
                     lastError = error
-                    if attempt < attempts - 1 { try? await Task.sleep(nanoseconds: 400_000_000) }
+                    if attempt < attempts - 1 { try? await Task.sleep(nanoseconds: 300_000_000) }
                 }
             }
         }
-        if bridgeOK && (awayFirst || (lastError.map(Self.isReachability) ?? false)) {
-            withAnimation(.snappy(duration: 0.25)) { phase[id] = .working(action) }
+        if cloudOK && (awayFirst || (lastError.map(Self.isReachability) ?? false)) {
             do {
-                try await bridge.remote(resolved, device: dev, hold: hold ?? dev.holdSeconds)
+                try await cloud.send(wire, to: dev)
                 lastError = nil
                 source = .away
             } catch {
@@ -90,7 +103,9 @@ final class Engine: ObservableObject {
         }
         let ms = Int(Date().timeIntervalSince(start) * 1000)
 
+        let next = queued.removeValue(forKey: id)
         if let e = lastError {
+            if isState { store.undoExpect(id, to: wasOn) }
             store.log(LogEntry(deviceID: id, deviceName: dev.name, action: resolved, success: false,
                                latencyMs: ms, detail: e.localizedDescription, source: source))
             if !quiet { Haptic.error() }
@@ -98,11 +113,16 @@ final class Engine: ObservableObject {
             scheduleReset(id, 5)
             return false
         }
-        if resolved == .on || resolved == .off { store.assumedOn[id] = (resolved == .on) }
-        if resolved == .down { store.assumedOn[id] = true }
-        if resolved == .up { store.assumedOn[id] = false }
+        if isState && next == nil { store.expect(id, on: resolved == .on, settle: 1.5) }
+        if resolved == .down { store.expect(id, on: true, settle: 1.5) }
+        if resolved == .up { store.expect(id, on: false, settle: 1.5) }
         store.log(LogEntry(deviceID: id, deviceName: dev.name, action: resolved, success: true,
                            latencyMs: ms, detail: nil, source: source))
+        if let next, next != resolved {
+            phase[id] = .idle
+            return await perform(next, on: id, source: .app, quiet: true)
+        }
+        if next != nil { store.expect(id, on: resolved == .on, settle: 1.5) }
         if !quiet { Haptic.success() }
         let msg: String = {
             switch resolved {
