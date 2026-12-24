@@ -53,19 +53,19 @@ struct HomeView: View {
                     stateBlock(dev, on: on, working: working, live: live, pal: pal)
                         .padding(.top, 4)
 
+                    StateSwitch(isOn: on, disabled: false, palette: pal) { v in
+                        request(v ? .on : .off, dev)
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.top, 16)
+
                     QuickActions(device: dev, palette: pal, disabled: working) { action, hold in
                         request(action, dev, hold: hold)
                     } onTimer: {
                         showTimer = true
                     }
                     .padding(.horizontal, 22)
-                    .padding(.top, 22)
-
-                    StateSwitch(isOn: on, disabled: false, palette: pal) { v in
-                        request(v ? .on : .off, dev)
-                    }
-                    .padding(.horizontal, 22)
-                    .padding(.top, 14)
+                    .padding(.top, 12)
 
                     TabBarSpacer()
                 }

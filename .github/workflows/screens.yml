@@ -33,12 +33,14 @@ jobs:
           ID=com.aalqayim.botremote
           mkdir -p shots
           shot() { name=$1; shift; xcrun simctl terminate "$DEV" $ID 2>/dev/null; xcrun simctl launch "$DEV" $ID -demo "$@" >/dev/null; sleep ${WAIT:-5}; xcrun simctl io "$DEV" screenshot "shots/$name.png" >/dev/null; }
-          WAIT=15 shot warmup
-          WAIT=8 shot 01-home -cloud
-          WAIT=8 shot 02-schedules -sheet schedules
-          WAIT=8 shot 03-remote-setup -tab settings -sheet remote
-          WAIT=8 shot 04-remote-on -tab settings -sheet remote -cloud
+          WAIT=20 shot warmup
+          WAIT=10 shot 01-home -cloud
+          WAIT=15 shot 02-schedules -sheet schedules
+          xcrun simctl spawn "$DEV" launchctl list | grep botremote && echo "ALIVE after schedules" || echo "DEAD after schedules"
+          WAIT=15 shot 03-schedules-again -sheet schedules
+          WAIT=15 shot 04-remote-on -tab settings -sheet remote -cloud
           rm shots/warmup.png
+          for f in ~/Library/Logs/DiagnosticReports/BotRemote*; do [ -f "$f" ] && echo "CRASH $f" && head -c 6000 "$f"; done
           ls shots
       - name: Publish
         env:
