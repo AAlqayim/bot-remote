@@ -7,7 +7,7 @@ struct HomeView: View {
     @State private var showDevice = false
     @State private var showTimer = false
     @State private var showSchedules = false
-    @ObservedObject private var cloud = Cloud.shared
+    @ObservedObject private var pc = PCLink.shared
     @State private var showAdd = false
     @State private var confirmOff: BotAction?
     @State private var appeared = false
@@ -261,10 +261,10 @@ extension HomeView {
                 .overlay(Capsule().stroke(Theme.stroke))
             }
             .buttonStyle(PressableStyle())
-            if cloud.isConnected && dev.cloudID != nil {
+            if pc.canReach(dev) {
                 HStack(spacing: 6) {
-                    Image(systemName: "globe").foregroundStyle(cloud.error == nil ? Theme.accent : Theme.warning)
-                    Text(cloud.always ? "Always via hub" : "Works away")
+                    Image(systemName: "globe").foregroundStyle(pc.health != .offline ? Theme.accent : Theme.warning)
+                    Text(pc.health == .offline ? "PC offline" : (pc.always ? "Via PC" : "Works away"))
                 }
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.85))

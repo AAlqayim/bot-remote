@@ -18,10 +18,10 @@ struct BotRemoteApp: App {
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
                 .onOpenURL { Links.handle($0) }
-                .task { Cloud.shared.start() }
+                .task { PCLink.shared.start() }
                 .onChange(of: phase) { _, p in
                     if p == .active && AppSettings.liveStatus { ble.startScan() }
-                    if p == .active { Cloud.shared.start() }
+                    if p == .active { PCLink.shared.start() }
                     if p == .background { ble.stopScan() }
                 }
         }

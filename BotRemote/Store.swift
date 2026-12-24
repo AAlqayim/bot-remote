@@ -13,8 +13,8 @@ struct BotDevice: Codable, Identifiable, Equatable, Hashable {
     var confirmOff: Bool = false
     var holdSeconds: Int = 2
     var addedAt: Date = Date()
-    /// This Bot's ID in your SwitchBot account, for control away from home.
-    var cloudID: String? = nil
+    /// This Bot's Bluetooth address as the PC at home sees it, for control away from home.
+    var pcBotID: String? = nil
     /// True for Bots that store schedule times in UTC instead of local time.
     var clockUTC: Bool? = nil
 
@@ -218,7 +218,7 @@ final class Store: ObservableObject {
         // The Bot goes quiet while connected, so a broadcast from before the last command is out of date.
         let since = commandAt[id] ?? .distantPast
         if let l = live[id], l.isFresh, let seen = l.lastSeen, seen > since, let on = l.advert?.isOn { return inv ? !on : on }
-        if let r = Cloud.shared.state(for: device(id), since: since) { return inv ? !r : r }
+        if let r = PCLink.shared.state(for: device(id), since: since) { return inv ? !r : r }
         let a = assumedOn[id] ?? false
         return a
     }
@@ -302,8 +302,8 @@ final class Store: ObservableObject {
         let c = UUID(uuidString: "3F2A1B4C-0000-4000-8000-000000000003")!
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-empty") { return }
-        devices = [BotDevice(id: a, name: "Bedroom Light", symbol: "lightbulb.fill", colorIndex: 0, cloudID: "A"),
-                   BotDevice(id: b, name: "Desk PC", symbol: "desktopcomputer", colorIndex: 1, cloudID: "B"),
+        devices = [BotDevice(id: a, name: "Bedroom Light", symbol: "lightbulb.fill", colorIndex: 0, pcBotID: "A"),
+                   BotDevice(id: b, name: "Desk PC", symbol: "desktopcomputer", colorIndex: 1, pcBotID: "B"),
                    BotDevice(id: c, name: "Coffee Maker", symbol: "cup.and.saucer.fill", colorIndex: 2)]
         selectedID = a
         assumedOn = [a: true, b: false, c: false]

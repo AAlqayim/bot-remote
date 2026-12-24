@@ -74,33 +74,21 @@ final class Engine: ObservableObject {
         let start = Date()
         var lastError: Error?
         var source = source
-        let cloud = Cloud.shared
-        let cloudOK = cloud.canReach(dev, wire)
-        let awayFirst = cloudOK && (cloud.always || store.likelyAway(id))
-        if !awayFirst {
-            let attempts = 1 + (cloudOK ? 0 : max(0, AppSettings.retries))
-            for attempt in 0..<attempts {
-                do {
-                    try await execute(wire, on: id, hold: hold ?? dev.holdSeconds)
-                    lastError = nil
-                    break
-                } catch let e as BotError where e == .passwordRequired || e == .wrongPassword {
-                    lastError = e; break
-                } catch {
-                    lastError = error
-                    if attempt < attempts - 1 { try? await Task.sleep(nanoseconds: 300_000_000) }
-                }
-            }
-        }
-        if cloudOK && (awayFirst || (lastError.map(Self.isReachability) ?? false)) {
+        viaPC.remove(id)
+        let attempts = 1 + (PCLink.shared.canReach(dev) ? 0 : max(0, AppSettings.retries))
+        for attempt in 0..<attempts {
             do {
-                try await cloud.send(wire, to: dev)
+                try await execute(wire, on: id, hold: hold ?? dev.holdSeconds)
                 lastError = nil
-                source = .away
+                break
+            } catch let e as BotError where e == .passwordRequired || e == .wrongPassword {
+                lastError = e; break
             } catch {
                 lastError = error
+                if attempt < attempts - 1 { try? await Task.sleep(nanoseconds: 300_000_000) }
             }
         }
+        if viaPC.contains(id) { source = .away }
         let ms = Int(Date().timeIntervalSince(start) * 1000)
 
         let next = queued.removeValue(forKey: id)
@@ -154,12 +142,14 @@ final class Engine: ObservableObject {
         try await send(cmd, to: id)
     }
 
-    static func isReachability(_ e: Error) -> Bool {
-        guard let b = e as? BotError else { return true }
-        switch b {
-        case .notFound, .timeout, .bluetoothOff, .unauthorized, .unsupported, .failed: return true
-        default: return false
-        }
+    /// Bots whose last command went through the PC, and until when to keep using it.
+    private var viaPC: Set<UUID> = []
+    private var pcUntil: [UUID: Date] = [:]
+
+    /// Errors that mean nothing reached the Bot, so trying another way can't press twice.
+    private static func neverSent(_ e: Error) -> Bool {
+        guard let b = e as? BotError else { return false }
+        return [.notFound, .bluetoothOff, .unauthorized, .unsupported].contains(b)
     }
 
     /// Raw command access for schedules and other device features.
@@ -171,7 +161,19 @@ final class Engine: ObservableObject {
     @discardableResult
     private func send(_ cmd: [UInt8], to id: UUID) async throws -> Data {
         let frame = BotProtocol.frame(cmd, password: Keychain.get(id))
-        let resp = try await BLEManager.shared.request(id, frame)
+        let link = PCLink.shared, dev = store.device(id)
+        let resp: Data
+        if let dev, link.canReach(dev), link.always || store.likelyAway(id) || (pcUntil[id] ?? .distantPast) > Date() {
+            viaPC.insert(id)
+            resp = try await link.request(dev, frame)
+        } else {
+            do { resp = try await BLEManager.shared.request(id, frame) } catch {
+                guard let dev, link.canReach(dev), Self.neverSent(error) else { throw error }
+                pcUntil[id] = Date().addingTimeInterval(45)
+                viaPC.insert(id)
+                resp = try await link.request(dev, frame)
+            }
+        }
         try BotProtocol.check(resp)
         return resp
     }

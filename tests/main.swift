@@ -17,3 +17,11 @@ for en in [true, false] { for days in 1..<128 { for job in BotTimer.Job.allCases
 let once = BotTimer(enabled: false, hour: 0, minute: 0, days: 0, once: true, job: .off, count: 1, intervalSeconds: 0)
 precondition(TimerCodec.decode(TimerCodec.encode(once))!.sameContent(as: once))
 print("timer codec OK")
+
+let ch = RelayChannel(code: "o123-4567-89ab-cdef")!
+precondition(ch.topic == "br92bd02b55003011bbfc97bc5aef3")
+let msg = ch.open("AAECAwQFBgcICQoLQ1iww5kX66YOH8wGvBweTeHIar/HD4bik1kzdBThzYN1GITw4iQRYsORVpLXZ7sh6IpfcmWB2UzM6ioPVJG+mpNOwjOwP48CiDp2a6CWpRQuwF6irxi7iQppGxOyMta2LOhzF5jw6/wtElCg+Ld3adcdnIKiOkneJWpV/24S7zr3DfWH6l/HXlI/rw2eg4me7oDE4Dxt4830USnVKAsSAYdpv5FoBT+3NO0mE0+rNy2ruKwCbQ==")!
+precondition(msg.ok == true && msg.data == "01" && msg.bots?.count == 2 && msg.bots?[1].on == nil)
+let sealed = try ch.seal(RelayMsg(t: "req", id: "1", ts: 2, bot: "AA", frame: Data([0x57, 1, 1]).hex))
+precondition(ch.open(String(decoding: sealed, as: UTF8.self))?.frame == "570101" && Data(hex: "570101") == Data([0x57, 1, 1]))
+print("relay codec OK")

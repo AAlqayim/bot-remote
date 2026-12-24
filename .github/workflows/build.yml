@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Test the schedule format
-        run: swiftc -o /tmp/t BotRemote/TimerCodec.swift tests/main.swift && /tmp/t
+        run: swiftc -o /tmp/t BotRemote/TimerCodec.swift BotRemote/RelayCodec.swift tests/main.swift && /tmp/t
       - name: Install XcodeGen (prebuilt)
         run: |
           curl -sSfL -o /tmp/xg.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip

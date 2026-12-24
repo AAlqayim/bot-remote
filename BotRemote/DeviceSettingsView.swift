@@ -18,7 +18,7 @@ struct DeviceSettingsView: View {
     @State private var confirmForget = false
     @State private var showSchedules = false
     @State private var previewPressed = false
-    @ObservedObject private var cloud = Cloud.shared
+    @ObservedObject private var pc = PCLink.shared
 
     var body: some View {
         NavigationStack {
@@ -34,7 +34,7 @@ struct DeviceSettingsView: View {
                             hardware(d)
                             behaviour
                             security
-                            if cloud.isConnected { cloudLink(d) }
+                            if pc.isPaired { pcLink(d) }
                             links(d)
                             danger
                         }
@@ -199,25 +199,25 @@ struct DeviceSettingsView: View {
         .buttonStyle(PressableStyle(scale: 0.98))
     }
 
-    private func cloudLink(_ d: BotDevice) -> some View {
+    private func pcLink(_ d: BotDevice) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "Away from home")
             Card(padding: 14) {
                 HStack(spacing: 12) {
                     IconBadge(symbol: "globe")
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Bot in your SwitchBot account").font(.system(size: 16, weight: .medium))
+                        Text("This Bot on your PC").font(.system(size: 16, weight: .medium))
                         Text("Used when you're away from home").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
                     }
                     Spacer()
                     Menu {
-                        Button("Not linked") { dev?.cloudID = nil; save() }
-                        ForEach(cloud.bots) { r in
-                            Button { dev?.cloudID = r.id; save() } label: { Text(r.name) }
+                        Button("Not linked") { dev?.pcBotID = nil; save() }
+                        ForEach(pc.bots) { r in
+                            Button { dev?.pcBotID = r.id; save() } label: { Text("Bot \(r.id.suffix(5)) · \(r.battery)%") }
                         }
                     } label: {
                         HStack(spacing: 4) {
-                            Text(cloud.bots.first { $0.id == d.cloudID }?.name ?? (d.cloudID == nil ? "Choose" : "Linked"))
+                            Text(d.pcBotID.map { "Bot \($0.suffix(5))" } ?? "Choose")
                                 .lineLimit(1)
                             Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .bold))
                         }

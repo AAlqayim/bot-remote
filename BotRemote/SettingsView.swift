@@ -14,7 +14,7 @@ struct SettingsView: View {
     @State private var showAdd = false
     @State private var showLinks = false
     @State private var showRemote = false
-    @ObservedObject private var cloud = Cloud.shared
+    @ObservedObject private var pc = PCLink.shared
 
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.0"
@@ -132,7 +132,7 @@ struct SettingsView: View {
                             .font(.system(size: 22, weight: .semibold)).foregroundStyle(.black.opacity(0.8))
                     }
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(cloud.isConnected ? "Hub control is on" : "Control from anywhere")
+                        Text(pc.isPaired ? "Works away from home" : "Control from anywhere")
                             .font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
                         Text(remoteSubtitle).font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
                     }
@@ -149,8 +149,13 @@ struct SettingsView: View {
     }
 
     private var remoteSubtitle: String {
-        guard cloud.isConnected else { return "Through a SwitchBot hub" }
-        return cloud.error ?? "\(store.devices.filter { $0.cloudID != nil }.count) of \(store.devices.count) Bots linked"
+        guard pc.isPaired else { return "Through a Windows PC at home" }
+        switch pc.health {
+        case .online: return "Your PC is online"
+        case .offline: return "Your PC isn't answering"
+        case .checking: return "Checking your PC…"
+        case .unknown: return "Paired with your PC"
+        }
     }
 
     private var appearance: some View {
@@ -226,7 +231,7 @@ struct SettingsView: View {
                 RowDivider(inset: 16)
                 HStack(alignment: .top, spacing: 12) {
                     IconBadge(symbol: "lock.shield.fill")
-                    Text("Talks to your Bots directly over Bluetooth. No hub, no account, no cloud, no tracking.")
+                    Text("Talks to your Bots over Bluetooth, or through your own PC when you're away. No hub, no account, no tracking.")
                         .font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

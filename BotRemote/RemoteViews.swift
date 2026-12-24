@@ -1,12 +1,11 @@
 import SwiftUI
 
-/// Away-from-home control through a SwitchBot hub.
+/// Away-from-home control through a Windows PC.
 struct RemoteAccessView: View {
     @EnvironmentObject var store: Store
-    @ObservedObject private var cloud = Cloud.shared
+    @ObservedObject private var pc = PCLink.shared
     @Environment(\.dismiss) private var dismiss
-    @State private var token = ""
-    @State private var secret = ""
+    @State private var code = ""
     @State private var busy = false
     @State private var failure: String?
     @State private var confirmOff = false
@@ -17,8 +16,8 @@ struct RemoteAccessView: View {
                 AppBackground()
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 20) {
-                        FlowDiagram(active: cloud.isConnected && cloud.bots.contains { $0.hasHub })
-                        if cloud.isConnected { connected } else { setup }
+                        FlowDiagram(active: pc.health == .online)
+                        if pc.isPaired { paired } else { setup }
                     }
                     .padding(.horizontal, 20).padding(.bottom, 30).padding(.top, 6)
                 }
@@ -26,11 +25,12 @@ struct RemoteAccessView: View {
             .navigationTitle("Control from anywhere")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
-            .confirmationDialog("Disconnect your SwitchBot account?", isPresented: $confirmOff, titleVisibility: .visible) {
-                Button("Disconnect", role: .destructive) { cloud.disconnect() }
+            .confirmationDialog("Unpair from your PC?", isPresented: $confirmOff, titleVisibility: .visible) {
+                Button("Unpair", role: .destructive) { pc.unpair() }
             }
         }
-        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: cloud.isConnected)
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: pc.isPaired)
+        .onAppear { if pc.isPaired { attempt { try await pc.ping() } } }
     }
 
     private func attempt(_ work: @escaping () async throws -> Void) {
@@ -43,79 +43,90 @@ struct RemoteAccessView: View {
 
     private var setup: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Needs a SwitchBot hub at home, plugged in near your Bot. It stays on by itself, so no phone or tablet is involved.")
+            Text("A small app on your Windows PC passes your taps to the Bot. The PC needs Bluetooth and has to be within range of the Bot.")
                 .font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
-            SectionHeader(title: "Get your token")
             Card(padding: 16) {
-                step(1, "In the SwitchBot app, open Profile → Preferences → About.")
-                step(2, "Tap App Version 10 times, then open Developer Options.")
-                step(3, "Copy the token and the secret key into the boxes below.")
+                step(1, "On the PC, open the download page below and run BotRemoteHelper.exe.")
+                step(2, "Wait until it says Online and lists your Bot.")
+                step(3, "Type the code it shows here.")
+                CopyLinkRow(title: "Download page", subtitle: "Open it on the PC", symbol: "arrow.down.circle.fill", link: PCLink.download)
+                    .padding(.horizontal, -14).padding(.bottom, -14)
             }
             Card(padding: 14) {
-                field("Token", $token)
-                field("Secret key", $secret).padding(.top, 10)
-                if let f = failure {
-                    Label(f, systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.danger).padding(.top, 10)
-                }
-                let ready = !token.isEmpty && !secret.isEmpty && !busy
-                Button { attempt { try await cloud.connect(token: token, secret: secret); token = ""; secret = "" } } label: {
-                    Text(busy ? "Connecting…" : "Connect")
-                }
-                .buttonStyle(PrimaryButtonStyle(enabled: ready)).disabled(!ready).padding(.top, 14)
+                TextField("XXXX-XXXX-XXXX-XXXX", text: $code)
+                    .font(.system(size: 19, weight: .semibold, design: .monospaced))
+                    .multilineTextAlignment(.center)
+                    .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black.opacity(0.3)))
+                    .onChange(of: code) { _, v in
+                        let c = String(v.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(16))
+                        let shown = stride(from: 0, to: c.count, by: 4).map { String(c.dropFirst($0).prefix(4)) }.joined(separator: "-")
+                        if shown != v { code = shown }
+                    }
+                if let f = failure { problem(f).padding(.top, 10) }
+                let ready = code.count == 19 && !busy
+                Button { attempt { try await pc.pair(code: code); code = "" } } label: { Text(busy ? "Pairing…" : "Pair") }
+                    .buttonStyle(PrimaryButtonStyle(enabled: ready)).disabled(!ready).padding(.top, 14)
             }
-            Text("Both are saved on this phone only and sent only to SwitchBot.")
-                .font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
         }
     }
 
-    private var connected: some View {
+    private var paired: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if !cloud.bots.contains(where: { $0.hasHub }) {
-                note("Your account is connected, but no Bot is linked to a hub yet. Remote control starts once a SwitchBot hub is set up near the Bot.", Theme.warning)
-            }
-            if let f = failure ?? cloud.error { note(f, Theme.danger) }
-            SectionHeader(title: "Bots in your account")
+            if let f = failure { problem(f) }
+            SectionHeader(title: "Bots your PC can reach")
             Card {
-                ForEach(Array(cloud.bots.enumerated()), id: \.element.id) { i, b in
+                if pc.bots.isEmpty {
+                    Text(busy ? "Checking…" : "None right now. Move the PC closer, or close the SwitchBot app.")
+                        .font(.system(size: 14)).foregroundStyle(Theme.textSecondary).padding(14)
+                }
+                ForEach(Array(pc.bots.enumerated()), id: \.element.id) { i, b in
                     if i > 0 { RowDivider() }
-                    let linked = store.devices.first { $0.cloudID == b.id }
+                    let linked = store.devices.first { $0.pcBotID == b.id }
                     HStack(spacing: 12) {
-                        IconBadge(symbol: linked?.symbol ?? "switch.2", tint: b.hasHub ? Theme.accent : Theme.textSecondary)
+                        IconBadge(symbol: linked?.symbol ?? "switch.2")
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(b.name).font(.system(size: 16, weight: .medium))
-                            Text(!b.hasHub ? "No hub" : linked.map { "Linked to \($0.name)" } ?? "Link it in the Bot's settings")
+                            Text(linked?.name ?? "Bot \(b.id.suffix(5))").font(.system(size: 16, weight: .medium))
+                            HStack(spacing: 8) { BatteryView(level: b.battery); SignalBars(rssi: b.rssi) }
                                 .font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
                         }
                         Spacer()
-                        Image(systemName: b.hasHub && linked != nil ? "checkmark.circle.fill" : "circle.dashed")
-                            .foregroundStyle(b.hasHub && linked != nil ? Theme.accent : Theme.textTertiary)
+                        if linked != nil { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent) } else {
+                            Menu("Link") {
+                                ForEach(store.devices) { d in
+                                    Button(d.name) { var x = d; x.pcBotID = b.id; store.update(x); Haptic.success() }
+                                }
+                            }
+                            .font(.system(size: 14, weight: .semibold))
+                        }
                     }
                     .padding(14)
                 }
             }
             Card {
-                Toggle(isOn: $cloud.always) {
+                Toggle(isOn: $pc.always) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Always use the hub").font(.system(size: 16, weight: .medium))
-                        Text("Off: Bluetooth when you're near, the hub when you're away.")
+                        Text("Always use the PC").font(.system(size: 16, weight: .medium))
+                        Text("Off: Bluetooth when you're near, the PC when you're away. Turn on to test it from home.")
                             .font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
                     }
                 }
                 .padding(14)
             }
-            Button { attempt { try await cloud.loadDevices() } } label: { Text(busy ? "Checking…" : "Check again") }
+            Button { attempt { try await pc.ping() } } label: { Text(busy ? "Checking…" : "Check again") }
                 .buttonStyle(PrimaryButtonStyle(enabled: !busy)).disabled(busy)
             Button(role: .destructive) { confirmOff = true } label: {
-                Text("Disconnect").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.danger)
+                Text("Unpair").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.danger)
                     .frame(maxWidth: .infinity).frame(height: 48)
             }
         }
     }
 
-    private func note(_ t: String, _ c: Color) -> some View {
-        Text(t).font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading).padding(14)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(c.opacity(0.14)))
+    private func problem(_ t: String) -> some View {
+        Label(t, systemImage: "exclamationmark.triangle.fill")
+            .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.danger)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func step(_ n: Int, _ t: String) -> some View {
@@ -124,14 +135,7 @@ struct RemoteAccessView: View {
                 .frame(width: 20, height: 20).background(Circle().fill(Theme.accent))
             Text(t).font(.system(size: 13)).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.bottom, n < 3 ? 10 : 0)
-    }
-
-    private func field(_ t: String, _ v: Binding<String>) -> some View {
-        SecureField(t, text: v)
-            .textInputAutocapitalization(.never).autocorrectionDisabled()
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black.opacity(0.3)))
+        .padding(.bottom, 10)
     }
 }
 
@@ -142,8 +146,8 @@ struct FlowDiagram: View {
     var body: some View {
         HStack(spacing: 0) {
             node("iphone", "Your phone"); link
-            node("cloud.fill", "SwitchBot"); link
-            node("homepod.mini.fill", "Hub at home"); link
+            node("lock.fill", "Encrypted"); link
+            node("desktopcomputer", "PC at home"); link
             node("switch.2", "Bot")
         }
         .padding(.vertical, 18).padding(.horizontal, 12)
