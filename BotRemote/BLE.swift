@@ -18,6 +18,8 @@ final class BLEManager: NSObject, ObservableObject {
     @Published private(set) var discovered: [UUID: Discovered] = [:]
     @Published private(set) var scanning = false
     @Published private(set) var connected: Set<UUID> = []
+    /// When the current scan began (used to guess whether a Bot is out of range).
+    private(set) var scanStartedAt: Date?
 
     /// Called on the main queue for every Bot advertisement (live state/battery/rssi).
     var onAdvert: ((UUID, Advert, Int) -> Void)?
@@ -64,7 +66,7 @@ final class BLEManager: NSObject, ObservableObject {
             guard self.central.state == .poweredOn, !self.central.isScanning else { return }
             self.central.scanForPeripherals(withServices: nil,
                                             options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
-            DispatchQueue.main.async { self.scanning = true }
+            DispatchQueue.main.async { self.scanning = true; self.scanStartedAt = Date() }
         }
     }
 
@@ -73,7 +75,7 @@ final class BLEManager: NSObject, ObservableObject {
         q.async {
             self.wantScan = false
             if self.central.isScanning { self.central.stopScan() }
-            DispatchQueue.main.async { self.scanning = false }
+            DispatchQueue.main.async { self.scanning = false; self.scanStartedAt = nil }
         }
     }
 

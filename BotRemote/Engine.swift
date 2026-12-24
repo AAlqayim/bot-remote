@@ -43,7 +43,7 @@ final class Engine: ObservableObject {
 
     @discardableResult
     func perform(_ action: BotAction, on id: UUID, source: LogEntry.Source = .app,
-                 hold: Int? = nil, quiet: Bool = false) async -> Bool {
+                 hold: Int? = nil, quiet: Bool = false, allowBridge: Bool = true) async -> Bool {
         guard let dev = store.device(id) else { return false }
         if isWorking(id) { return false }
         resetTasks[id]?.cancel()
@@ -59,17 +59,33 @@ final class Engine: ObservableObject {
 
         let start = Date()
         var lastError: Error?
-        let attempts = 1 + max(0, AppSettings.retries)
-        for attempt in 0..<attempts {
+        var source = source
+        let bridge = Bridge.shared
+        let bridgeOK = allowBridge && bridge.canReach(dev)
+        let awayFirst = bridgeOK && (bridge.forceRemote || store.likelyAway(id))
+        if !awayFirst {
+            let attempts = 1 + (bridgeOK ? 0 : max(0, AppSettings.retries))
+            for attempt in 0..<attempts {
+                do {
+                    try await execute(wire, on: id, hold: hold ?? dev.holdSeconds)
+                    lastError = nil
+                    break
+                } catch let e as BotError where e == .passwordRequired || e == .wrongPassword {
+                    lastError = e; break
+                } catch {
+                    lastError = error
+                    if attempt < attempts - 1 { try? await Task.sleep(nanoseconds: 400_000_000) }
+                }
+            }
+        }
+        if bridgeOK && (awayFirst || (lastError.map(Self.isReachability) ?? false)) {
+            withAnimation(.snappy(duration: 0.25)) { phase[id] = .working(action) }
             do {
-                try await execute(wire, on: id, hold: hold ?? dev.holdSeconds)
+                try await bridge.remote(resolved, device: dev, hold: hold ?? dev.holdSeconds)
                 lastError = nil
-                break
-            } catch let e as BotError where e == .passwordRequired || e == .wrongPassword {
-                lastError = e; break
+                source = .away
             } catch {
                 lastError = error
-                if attempt < attempts - 1 { try? await Task.sleep(nanoseconds: 400_000_000) }
             }
         }
         let ms = Int(Date().timeIntervalSince(start) * 1000)
@@ -115,6 +131,20 @@ final class Engine: ObservableObject {
             return
         }
         guard let cmd = BotProtocol.command(for: action) else { return }
+        try await send(cmd, to: id)
+    }
+
+    static func isReachability(_ e: Error) -> Bool {
+        guard let b = e as? BotError else { return true }
+        switch b {
+        case .notFound, .timeout, .bluetoothOff, .unauthorized, .unsupported, .failed: return true
+        default: return false
+        }
+    }
+
+    /// Raw command access for schedules and other device features.
+    @discardableResult
+    func sendRaw(_ cmd: [UInt8], to id: UUID) async throws -> Data {
         try await send(cmd, to: id)
     }
 

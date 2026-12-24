@@ -13,6 +13,9 @@ struct SettingsView: View {
     @State private var editingDevice: UUID?
     @State private var showAdd = false
     @State private var showLinks = false
+    @State private var showRemote = false
+    @State private var showBridgeMode = false
+    @ObservedObject private var bridge = Bridge.shared
 
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.0"
@@ -31,6 +34,7 @@ struct SettingsView: View {
                     .padding(.top, 6)
 
                     devices
+                    remote
                     appearance
                     control
                     shortcuts
@@ -51,10 +55,19 @@ struct SettingsView: View {
                 .presentationCornerRadius(32)
         }
         .onAppear {
-            if DebugArgs.value("-sheet") == "links" {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showLinks = true }
+            switch DebugArgs.value("-sheet") {
+            case "links": DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showLinks = true }
+            case "remote": DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showRemote = true }
+            case "bridgemode": DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showBridgeMode = true }
+            default: break
             }
         }
+        .sheet(isPresented: $showRemote) {
+            RemoteAccessView()
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(32)
+        }
+        .fullScreenCover(isPresented: $showBridgeMode) { BridgeModeView() }
         .sheet(isPresented: $showLinks) {
             LinkBuilderView()
                 .presentationDragIndicator(.visible)
@@ -107,6 +120,45 @@ struct SettingsView: View {
                 .buttonStyle(PressableStyle(scale: 0.98))
             }
         }
+    }
+
+    private var remote: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "Away from home")
+            Button { Haptic.select(); showRemote = true } label: {
+                HStack(spacing: 14) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(Theme.gradient(Theme.palette(Theme.accentIndex)))
+                            .frame(width: 48, height: 48)
+                        Image(systemName: bridge.isHost ? "house.fill" : "globe")
+                            .font(.system(size: 22, weight: .semibold)).foregroundStyle(.black.opacity(0.8))
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(bridge.isHost ? "This device is the Home Bridge" : (bridge.isClient ? "Connected to \(bridge.remoteName ?? "Home Bridge")" : "Control from anywhere"))
+                            .font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                        Text(remoteSubtitle).font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textTertiary)
+                }
+                .padding(14)
+                .background(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(LinearGradient(colors: [Theme.accent.opacity(0.14), Theme.surface], startPoint: .topLeading, endPoint: .bottomTrailing)))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.accent.opacity(0.25)))
+            }
+            .buttonStyle(PressableStyle(scale: 0.98))
+            if bridge.isHost {
+                Button { showBridgeMode = true } label: { Label("Open bridge mode", systemImage: "rectangle.inset.filled") }
+                    .buttonStyle(PrimaryButtonStyle())
+            }
+        }
+    }
+
+    private var remoteSubtitle: String {
+        if bridge.isHost { return bridge.hostOnline ? "Online · keep Bot Remote open on this device" : "Connecting…" }
+        if bridge.isClient { return bridge.remoteFresh ? "Online · \(bridge.remoteDevices.count) Bots at home" : "Bridge not heard from recently" }
+        return "Use a spare iPhone or iPad at home as a bridge"
     }
 
     private var appearance: some View {

@@ -16,6 +16,9 @@ struct DeviceSettingsView: View {
     @State private var inverse = false
     @State private var holdDevice = 0
     @State private var confirmForget = false
+    @State private var showSchedules = false
+    @State private var previewPressed = false
+    @ObservedObject private var bridge = Bridge.shared
 
     var body: some View {
         NavigationStack {
@@ -26,10 +29,12 @@ struct DeviceSettingsView: View {
                         VStack(alignment: .leading, spacing: 24) {
                             hero(d)
                             if let m = message { messageView(m) }
+                            schedulesRow
                             appearance
                             hardware(d)
                             behaviour
                             security
+                            if bridge.isClient { bridgeLink(d) }
                             links(d)
                             danger
                         }
@@ -52,6 +57,11 @@ struct DeviceSettingsView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.remove(deviceID) }
                 }
             } message: { Text("Its routines steps and saved password will be removed.") }
+            .sheet(isPresented: $showSchedules) {
+                SchedulesView(deviceID: deviceID)
+                    .presentationDragIndicator(.visible)
+                    .presentationCornerRadius(32)
+            }
         }
         .onAppear(perform: load)
         .onDisappear(perform: save)
@@ -163,6 +173,61 @@ struct DeviceSettingsView: View {
 
     // MARK: Sections
 
+    private var schedulesRow: some View {
+        let s = store.schedules[deviceID]
+        let next = s?.next()
+        return Button { Haptic.select(); showSchedules = true } label: {
+            HStack(spacing: 12) {
+                IconBadge(symbol: "calendar.badge.clock", size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Schedules").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                    Group {
+                        if let n = next { Text("Next: \(n.0.jobAction.title) at \(n.0.timeText)") }
+                        else if let s { Text(s.timers.isEmpty ? "None on the Bot" : "\(s.timers.count) on the Bot") }
+                        else { Text("Read and edit the timers stored on the Bot") }
+                    }
+                    .font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                }
+                Spacer()
+                if let s { Text("\(s.timers.count)/5").font(Theme.rounded(15, .bold)).foregroundStyle(Theme.accent) }
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textTertiary)
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.surface))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.stroke))
+        }
+        .buttonStyle(PressableStyle(scale: 0.98))
+    }
+
+    private func bridgeLink(_ d: BotDevice) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "Home Bridge")
+            Card(padding: 14) {
+                HStack(spacing: 12) {
+                    IconBadge(symbol: "house.fill")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Same Bot on the bridge").font(.system(size: 16, weight: .medium))
+                        Text("Used when you're away from home").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                    }
+                    Spacer()
+                    Menu {
+                        Button("Not linked") { dev?.bridgeID = nil; save() }
+                        ForEach(bridge.remoteDevices) { r in
+                            Button { dev?.bridgeID = r.id; save() } label: { Label(r.name, systemImage: r.symbol) }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(bridge.remoteDevices.first { $0.id == d.bridgeID }?.name ?? (d.bridgeID == nil ? "Choose" : "Linked"))
+                                .lineLimit(1)
+                            Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .bold))
+                        }
+                        .font(.system(size: 14, weight: .semibold))
+                    }
+                }
+            }
+        }
+    }
+
     private var appearance: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "Appearance")
@@ -182,6 +247,26 @@ struct DeviceSettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "On the Bot")
             Card {
+                HStack(spacing: 16) {
+                    BotFigure(pressed: previewPressed, inverse: inverse, tint: Theme.palette(d.colorIndex).main, size: 104)
+                        .onTapGesture {
+                            Haptic.tap()
+                            if switchMode { previewPressed.toggle() } else {
+                                previewPressed = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { previewPressed = false }
+                            }
+                        }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Arm direction").font(.system(size: 15, weight: .semibold))
+                        Label(inverse ? "Swings up to act" : "Swings down to act", systemImage: inverse ? "arrow.up.right" : "arrow.down.right")
+                            .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.palette(d.colorIndex).main)
+                        Text(switchMode ? "Switch mode: the arm stays out while on. Tap the Bot to preview." : "Press mode: the arm taps and comes back. Tap the Bot to preview.")
+                            .font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(14)
+                RowDivider(inset: 0)
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 12) {
                         IconBadge(symbol: "switch.2")

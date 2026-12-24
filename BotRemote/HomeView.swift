@@ -6,6 +6,8 @@ struct HomeView: View {
     @EnvironmentObject var ble: BLEManager
     @State private var showDevice = false
     @State private var showTimer = false
+    @State private var showSchedules = false
+    @ObservedObject private var bridge = Bridge.shared
     @State private var showAdd = false
     @State private var confirmOff: BotAction?
     @State private var appeared = false
@@ -77,11 +79,17 @@ struct HomeView: View {
             switch DebugArgs.value("-sheet") {
             case "device": DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showDevice = true }
             case "timer": DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showTimer = true }
+            case "schedules": DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showSchedules = true }
             default: break
             }
         }
         .sheet(isPresented: $showDevice) {
             DeviceSettingsView(deviceID: dev.id)
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(32)
+        }
+        .sheet(isPresented: $showSchedules) {
+            SchedulesView(deviceID: dev.id)
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
         }
@@ -200,12 +208,17 @@ struct HomeView: View {
     // MARK: State
 
     private func stateBlock(_ dev: BotDevice, on: Bool, working: Bool, live: LiveStatus?, pal: Palette) -> some View {
-        VStack(spacing: 8) {
-            Text(on ? "On" : "Off")
-                .font(Theme.rounded(52, .bold))
-                .foregroundStyle(on ? pal.main : .white)
-                .contentTransition(.interpolate)
-                .shadow(color: pal.main.opacity(on ? 0.35 : 0), radius: 16)
+        VStack(spacing: 10) {
+            HStack(spacing: 16) {
+                BotFigure(pressed: on, inverse: live?.info?.inverse ?? false, tint: pal.main, size: 66)
+                Text(on ? "On" : "Off")
+                    .font(Theme.rounded(52, .bold))
+                    .foregroundStyle(on ? pal.main : .white)
+                    .contentTransition(.interpolate)
+                    .shadow(color: pal.main.opacity(on ? 0.35 : 0), radius: 16)
+                    .frame(minWidth: 96, alignment: .leading)
+            }
+            .padding(.trailing, 30)
             HStack(spacing: 12) {
                 if store.isLive(dev.id) {
                     Pill(text: "LIVE", color: pal.main, symbol: "dot.radiowaves.left.and.right")
@@ -220,8 +233,49 @@ struct HomeView: View {
             }
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(Theme.textSecondary)
+            infoChips(dev, pal: pal)
         }
         .animation(.easeInOut(duration: 0.25), value: working)
+    }
+}
+
+extension HomeView {
+    @ViewBuilder
+    func infoChips(_ dev: BotDevice, pal: Palette) -> some View {
+        let next = store.schedules[dev.id]?.next()
+        HStack(spacing: 8) {
+            Button { Haptic.select(); showSchedules = true } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar.badge.clock")
+                    if let n = next {
+                        Text("\(n.0.jobAction.short) at \(n.0.timeText)")
+                        Text(n.1.formatted(.relative(presentation: .named))).foregroundStyle(Theme.textTertiary)
+                    } else {
+                        Text(store.schedules[dev.id] == nil ? "Schedules" : "No schedules")
+                    }
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.horizontal, 12).frame(height: 30)
+                .background(Capsule().fill(Theme.surface))
+                .overlay(Capsule().stroke(Theme.stroke))
+            }
+            .buttonStyle(PressableStyle())
+            if bridge.isClient {
+                let reach = bridge.canReach(dev)
+                HStack(spacing: 6) {
+                    Circle().fill(bridge.remoteFresh ? Theme.accent : Theme.warning).frame(width: 6, height: 6)
+                    Image(systemName: bridge.forceRemote ? "airplane" : "house.fill")
+                    Text(reach ? (bridge.forceRemote ? "Away mode" : "Home Bridge") : "Not on bridge")
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(reach ? .white.opacity(0.85) : Theme.textTertiary)
+                .padding(.horizontal, 12).frame(height: 30)
+                .background(Capsule().fill(Theme.surface))
+                .overlay(Capsule().stroke(Theme.stroke))
+            }
+        }
+        .padding(.top, 4)
     }
 }
 
@@ -279,7 +333,7 @@ struct StatusPill: View {
 
     private var info: (String, Color) {
         switch phase {
-        case .idle: return (connected ? "Connected" : "Ready · Bluetooth", palette.main)
+        case .idle: return (connected ? "Connected" : (Bridge.shared.forceRemote && Bridge.shared.isClient ? "Away · Home Bridge" : "Ready · Bluetooth"), palette.main)
         case .working(let a): return ("\(a.title)…", Theme.warning)
         case .success(let m): return (m, palette.main)
         case .failure(let m): return (m, Theme.danger)

@@ -38,6 +38,12 @@ jobs:
           WAIT=7 shot 07-editor -tab routines -sheet editor
           WAIT=7 shot 08-links -tab settings -sheet links
           shot 09-setup -empty
+          WAIT=7 shot 10-schedules -sheet schedules
+          WAIT=8 shot 11-schedule-edit -sheet schedules -edit 1
+          WAIT=7 shot 12-remote-client -tab settings -sheet remote -bridgeClient
+          WAIT=7 shot 13-remote-host -tab settings -sheet remote -bridgeHost
+          WAIT=7 shot 14-bridge-mode -tab settings -sheet bridgemode -bridgeHost
+          shot 15-home-away -bridgeClient
           ls shots
       - name: Publish
         env:

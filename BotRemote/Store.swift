@@ -13,6 +13,8 @@ struct BotDevice: Codable, Identifiable, Equatable, Hashable {
     var confirmOff: Bool = false
     var holdSeconds: Int = 2
     var addedAt: Date = Date()
+    /// The matching Bot on your Home Bridge device (its own Bluetooth ID), if paired.
+    var bridgeID: String? = nil
 
     var shortID: String { String(id.uuidString.prefix(8)).lowercased() }
 
@@ -63,7 +65,7 @@ struct Routine: Codable, Identifiable, Equatable, Hashable {
 }
 
 struct LogEntry: Codable, Identifiable, Equatable {
-    enum Source: String, Codable { case app, link, routine, shortcut, timer }
+    enum Source: String, Codable { case app, link, routine, shortcut, timer, away, remote }
     var id = UUID()
     var date = Date()
     var deviceID: UUID
@@ -132,6 +134,7 @@ final class Store: ObservableObject {
     @Published var assumedOn: [UUID: Bool] = [:] { didSet { save(assumedOn.mapKeys { $0.uuidString }, "assumed.v3") } }
     @Published var live: [UUID: LiveStatus] = [:]
     @Published var history: [LogEntry] = []
+    @Published var schedules: [UUID: ScheduleState] = [:] { didSet { save(schedules.mapKeys { $0.uuidString }, "schedules.v4") } }
 
     private let historyURL: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -146,6 +149,8 @@ final class Store: ObservableObject {
         let a: [String: Bool] = load("assumed.v3") ?? [:]
         assumedOn = Dictionary(uniqueKeysWithValues: a.compactMap { k, v in UUID(uuidString: k).map { ($0, v) } })
         selectedID = UserDefaults.standard.string(forKey: "selected.v3").flatMap(UUID.init)
+        let sc: [String: ScheduleState] = load("schedules.v4") ?? [:]
+        schedules = Dictionary(uniqueKeysWithValues: sc.compactMap { k, v in UUID(uuidString: k).map { ($0, v) } })
         if let d = try? Data(contentsOf: historyURL),
            let h = try? JSONDecoder().decode([LogEntry].self, from: d) { history = h }
         migrateV2()
@@ -198,8 +203,19 @@ final class Store: ObservableObject {
     func isOn(_ id: UUID) -> Bool {
         let inv = device(id)?.invertState ?? false
         if let l = live[id], l.isFresh, let on = l.advert?.isOn { return inv ? !on : on }
+        if let r = Bridge.shared.remoteState(for: device(id)) { return r }
         let a = assumedOn[id] ?? false
         return a
+    }
+
+    /// True when we've been scanning a while and haven't heard this Bot: you're probably away.
+    func likelyAway(_ id: UUID) -> Bool {
+        let ble = BLEManager.shared
+        guard ble.state == .poweredOn, let started = ble.scanStartedAt, Date().timeIntervalSince(started) > 8 else {
+            return ble.state == .poweredOff
+        }
+        guard let seen = live[id]?.lastSeen else { return true }
+        return Date().timeIntervalSince(seen) > 45
     }
 
     func isLive(_ id: UUID) -> Bool {
@@ -269,11 +285,18 @@ final class Store: ObservableObject {
         let c = UUID(uuidString: "3F2A1B4C-0000-4000-8000-000000000003")!
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-empty") { return }
-        devices = [BotDevice(id: a, name: "Bedroom Light", symbol: "lightbulb.fill", colorIndex: 0),
-                   BotDevice(id: b, name: "Desk PC", symbol: "desktopcomputer", colorIndex: 1),
+        devices = [BotDevice(id: a, name: "Bedroom Light", symbol: "lightbulb.fill", colorIndex: 0, bridgeID: "A"),
+                   BotDevice(id: b, name: "Desk PC", symbol: "desktopcomputer", colorIndex: 1, bridgeID: "B"),
                    BotDevice(id: c, name: "Coffee Maker", symbol: "cup.and.saucer.fill", colorIndex: 2)]
         selectedID = a
         assumedOn = [a: true, b: false, c: false]
+        schedules = [a: ScheduleState(timers: [
+            BotTimer(hour: 6, minute: 45, days: 0b0011111, job: .on),
+            BotTimer(hour: 8, minute: 30, days: 0b0011111, job: .off),
+            BotTimer(hour: 18, minute: 0, days: 0b1111111, job: .on),
+            BotTimer(hour: 23, minute: 15, days: 0b1111111, job: .off),
+            BotTimer(hour: 13, minute: 0, days: 0b1100000, job: .press, mode: .repeatCount, count: 3, intervalSeconds: 600),
+        ], clockOffset: 0, drift: 252, readAt: Date())]
         live = [a: LiveStatus(advert: Advert(switchMode: true, isOn: true, battery: 87), rssi: -58, lastSeen: Date(),
                               info: BotInfo(battery: 87, firmware: 6.6, strength: 100, timers: 0, switchMode: true, inverse: false, holdSeconds: 0), infoDate: Date()),
                 b: LiveStatus(advert: Advert(switchMode: false, isOn: nil, battery: 64), rssi: -71, lastSeen: Date()),

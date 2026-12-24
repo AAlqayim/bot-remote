@@ -263,6 +263,8 @@ struct LogRow: View {
         case .routine: return "Routine"
         case .shortcut: return "Siri / Shortcuts"
         case .timer: return "Timer"
+        case .away: return "Via Home Bridge"
+        case .remote: return "Remote command"
         }
     }
 }
