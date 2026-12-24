@@ -1,0 +1,30 @@
+name: Windows helper
+on:
+  push:
+    branches: [main]
+    paths: ['windows/**', 'tests/relay_e2e.py', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: dotnet publish windows -c Release -o out
+      - name: Screenshot the window
+        run: cd out && timeout 40 ./BotRemoteHelper.exe --shot || true
+      - name: Test through the real relay
+        run: |
+          pip install -q cryptography
+          CODE=$(python -c "import secrets;print(''.join(secrets.choice('0123456789ABCDEFGHJKMNPQRSTVWXYZ') for _ in range(16)))")
+          ./out/BotRemoteHelper.exe --relay-test $CODE &
+          sleep 6
+          python tests/relay_e2e.py $CODE
+      - name: Publish
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          ls -la out
+          gh release delete windows --yes --cleanup-tag || true
+          gh release create windows out/BotRemoteHelper.exe $(ls out/helper.png 2>/dev/null) --latest=false --title "Bot Remote Helper for Windows" --notes "Runs on a PC at home so Bot Remote works from anywhere. Built from ${GITHUB_SHA::7}."
