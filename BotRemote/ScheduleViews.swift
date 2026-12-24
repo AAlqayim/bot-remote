@@ -259,7 +259,7 @@ struct TimerCard: View {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(timer.timeText).font(Theme.rounded(34, .bold)).monospacedDigit().foregroundStyle(.white)
+                        Text(timer.timeText).font(Theme.rounded(34, .bold)).monospacedDigit().foregroundStyle(.white).lineLimit(1).fixedSize()
                         if !timer.enabled {
                             Text("Off").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textTertiary)
                         } else if let n = timer.nextFire() {
