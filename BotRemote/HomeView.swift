@@ -210,7 +210,7 @@ struct HomeView: View {
     private func stateBlock(_ dev: BotDevice, on: Bool, working: Bool, live: LiveStatus?, pal: Palette) -> some View {
         VStack(spacing: 10) {
             HStack(spacing: 16) {
-                BotFigure(pressed: on, inverse: live?.info?.inverse ?? false, tint: pal.main, size: 66)
+                BotFigure(pressed: on, inverse: live?.info?.inverse ?? false, tint: pal.main, size: 78)
                 Text(on ? "On" : "Off")
                     .font(Theme.rounded(52, .bold))
                     .foregroundStyle(on ? pal.main : .white)
