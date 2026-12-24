@@ -266,7 +266,7 @@ final class Engine: ObservableObject {
 
     // MARK: Helpers
 
-    static func fmt(_ s: Double) -> String {
+    nonisolated static func fmt(_ s: Double) -> String {
         if s < 60 { return s == s.rounded() ? "\(Int(s))s" : String(format: "%.1fs", s) }
         let m = Int(s) / 60, r = Int(s) % 60
         return r == 0 ? "\(m)m" : "\(m)m \(r)s"
